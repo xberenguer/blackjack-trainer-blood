@@ -1,0 +1,206 @@
+namespace trainer
+
+// Bitmap bearings are in pixels. Cursor advances and pair adjustments use
+// signed 26.6 units. Rounding must be applied after adding the bearing.
+priv fn gfx_nearest(x: i32) -> i32 {
+    let whole = x / 64
+    let frac = x % 64
+    let tie = (whole & 1) == 1
+    if frac > 32 || (frac == 32 && tie) { return whole + 1 }
+    if frac < -32 || (frac == -32 && tie) { return whole - 1 }
+    whole
+}
+
+priv fn gfx_font(a: [u8], size: i32, bold: bool) -> u64 {
+    let face = if bold { 18i32 } else { 0i32 }
+    let p = gfx_record(a,0,face+gfx_min(24,gfx_max(7,size))-7)
+    if p == 0 || p+1528 > a.len() { return 0 }
+    let bytes = gfx_i32(a,p+4)
+    let start = p+1528+6*gfx_u16(a,p+2).to_u64()
+    if bytes < 0 || start+bytes.to_u64() > a.len() { return 0 }
+    p
+}
+
+priv fn gfx_ascii(ch: u8) -> i32 {
+    if ch >= 32 && ch <= 126 { ch.to_i32() } else { 63 }
+}
+
+priv fn gfx_digit(ch: i32) -> bool { ch >= 48 && ch <= 57 }
+
+priv fn gfx_kern(a: [u8], font: u64, last: i32, ch: i32, tip: bool) -> i32 {
+    if last == 0 || (tip && (gfx_digit(last) || gfx_digit(ch))) { return 0 }
+    let pair = last * 128 + ch
+    let count = gfx_u16(a,font+2).to_u64()
+    for i in 0..count {
+        let p = font+1528+6*i
+        if gfx_u16(a,p) == pair { return gfx_i32(a,p+2) }
+    }
+    0
+}
+
+@derive(Copy)
+priv struct GfxBounds { left: i32, top: i32, width: i32, height: i32 }
+
+priv fn gfx_measure(a: [u8], font: u64, msg: [u8], tip: bool) -> GfxBounds {
+    let b = GfxBounds { left: 0, top: 0, width: 1, height: 1 }
+    if font == 0 { return b }
+    let cursor = 0i32
+    let last = 0i32
+    for i in 0..msg.len() {
+        if msg[i] == 0 { break }
+        let ch = gfx_ascii(msg[i])
+        cursor += gfx_kern(a,font,last,ch,tip)
+        let p = font+8+(ch-32).to_u64()*16
+        let digit = tip && gfx_digit(ch)
+        let bx = if digit { 0 } else { gfx_i16(a,p+8) }
+        let y = if digit { -7 } else { gfx_i16(a,p+10) }
+        let w = if digit { 5 } else { gfx_u16(a,p+4) }
+        let h = if digit { 7 } else { gfx_u16(a,p+6) }
+        let x = gfx_nearest(cursor+64*bx)
+        b.left = gfx_min(b.left,x)
+        b.top = gfx_min(b.top,y)
+        b.width = gfx_max(b.width,x+w)
+        b.height = gfx_max(b.height,y+h)
+        cursor += if digit { 384 } else { gfx_i32(a,p+12) }
+        last = ch
+    }
+    b.width -= b.left
+    b.height -= b.top
+    b
+}
+
+priv fn tw(a: [u8], msg: [u8], size: i32, bold: bool) -> i32 {
+    gfx_measure(a,gfx_font(a,size,bold),msg,false).width
+}
+
+priv fn th(a: [u8], msg: [u8], size: i32, bold: bool) -> i32 {
+    gfx_measure(a,gfx_font(a,size,bold),msg,false).height
+}
+
+priv fn guide_tw(a: [u8], msg: [u8], size: i32) -> i32 {
+    gfx_measure(a,gfx_font(a,size,false),msg,true).width
+}
+
+priv fn guide_th(a: [u8], msg: [u8], size: i32) -> i32 {
+    gfx_measure(a,gfx_font(a,size,false),msg,true).height
+}
+
+// The text mask keeps the largest alpha where adjacent glyphs overlap.
+// Process two scanlines at a time to bound stack use on the StickS3.
+priv fn gfx_lines(mut mask: [u8], a: [u8], font: u64, msg: [u8], x: i32, y: i32, w: i32, h: i32) {
+    let atlas = font+1528+6*gfx_u16(a,font+2).to_u64()
+    let cursor = 0i32
+    let last = 0i32
+    for i in 0..msg.len() {
+        if msg[i] == 0 { break }
+        let ch = gfx_ascii(msg[i])
+        let p = font+8+16*(ch-32).to_u64()
+        cursor += gfx_kern(a,font,last,ch,false)
+        let gx = x+gfx_nearest(cursor+64*gfx_i16(a,p+8))
+        let gy = y+gfx_i16(a,p+10)
+        cursor += gfx_i32(a,p+12)
+        last = ch
+        let gw = gfx_u16(a,p+4)
+        let gh = gfx_u16(a,p+6)
+        if gx >= w || gx+gw <= 0 || gy >= h || gy+gh <= 0 { continue }
+        let start = atlas+gfx_i32(a,p).to_u64()
+        for dy in gfx_max(gy,0)..gfx_min(gy+gh,h) {
+            let row = start+((dy-gy)*gw).to_u64()
+            for dx in gfx_max(0,gx)..gfx_min(gx+gw,w) {
+                let pos = (dy*w+dx).to_u64()
+                let alpha = a[row+(dx-gx).to_u64()]
+                if alpha > mask[pos] { mask[pos] = alpha }
+            }
+        }
+    }
+}
+
+priv fn gfx_label_box(mut f: [u16], a: [u8], x: i32, y: i32, msg: [u8], size: i32, c: u16,
+                      bold: bool, align: i32, portrait: bool, cx: i32, cy: i32, cw: i32, ch: i32) {
+    let font = gfx_font(a,size,bold)
+    if font == 0 { return }
+    let b = gfx_measure(a,font,msg,false)
+    let anchor = if align == 1 { b.width/2 } else if align == 2 { b.width } else { 0 }
+    let ox = x-anchor
+    let left = gfx_max(gfx_max(0,cx),ox)
+    let top = gfx_max(gfx_max(0,cy),y)
+    let right = gfx_min(gfx_min(if portrait { 135 } else { 240 },cx+cw),ox+b.width)
+    let bottom = gfx_min(gfx_min(if portrait { 240 } else { 135 },cy+ch),y+b.height)
+    let w = right-left
+    if w <= 0 || bottom <= top || bottom-top > 32 { return }
+    let mask = [0u8; 480]
+    let row = top
+    while row < bottom {
+        let h = gfx_min(2,bottom-row)
+        for k in 0..(w*h).to_u64() { mask[k] = 0 }
+        gfx_lines(mut mask,a,font,msg,ox-left-b.left,y-row-b.top,w,h)
+        for j in 0i32..h {
+            for i in 0i32..w {
+                let alpha = mask[(j*w+i).to_u64()]
+                if alpha != 0 {
+                    if portrait { blend(mut f,239-row-j,left+i,c,alpha) }
+                    else { blend(mut f,left+i,row+j,c,alpha) }
+                }
+            }
+        }
+        row += h
+    }
+}
+
+priv fn label(mut f: [u16], a: [u8], x: i32, y: i32, msg: [u8], size: i32, c: u16, bold: bool, align: i32) {
+    gfx_label_box(mut f,a,x,y,msg,size,c,bold,align,false,0,0,240,135)
+}
+
+priv fn portrait_label(mut f: [u16], a: [u8], x: i32, y: i32, msg: [u8], size: i32, c: u16, bold: bool,
+                       align: i32, cx: i32, cy: i32, cw: i32, ch: i32) {
+    gfx_label_box(mut f,a,x,y,msg,size,c,bold,align,true,cx,cy,cw,ch)
+}
+
+// Guide digits use a six-pixel advance with five columns of ink.
+priv fn gfx_guide_digit(mut f: [u16], x: i32, y: i32, digit: i32, c: u16) {
+    let rows = [
+        14u8,17,17,17,17,17,14, 4,12,4,4,4,4,14,
+        14,17,1,2,4,8,31, 30,1,1,14,1,1,30,
+        2,6,10,18,31,2,2, 31,16,16,30,1,1,30,
+        14,16,16,30,17,17,14, 31,1,2,4,8,8,8,
+        14,17,17,14,17,17,14, 14,17,17,15,1,1,14
+    ]
+    for j in 0i32..7 {
+        let bits = rows[(digit*7+j).to_u64()].to_i32()
+        for i in 0i32..5 {
+            if (bits & (16 >> i)) != 0 { pixel(mut f,x+i,y+j,c) }
+        }
+    }
+}
+
+priv fn guide_text(mut f: [u16], a: [u8], x: i32, y: i32, msg: [u8], size: i32, c: u16) {
+    let font = gfx_font(a,size,false)
+    if font == 0 { return }
+    let b = gfx_measure(a,font,msg,true)
+    let atlas = font+1528+6*gfx_u16(a,font+2).to_u64()
+    let cursor = 0i32
+    let last = 0i32
+    for i in 0..msg.len() {
+        if msg[i] == 0 { break }
+        let ch = gfx_ascii(msg[i])
+        cursor += gfx_kern(a,font,last,ch,true)
+        last = ch
+        if gfx_digit(ch) {
+            gfx_guide_digit(mut f,x+gfx_nearest(cursor)-b.left,y-7-b.top,ch-48,c)
+            cursor += 384
+        } else {
+            let p = font+8+16*(ch-32).to_u64()
+            let gx = x+gfx_nearest(cursor+64*gfx_i16(a,p+8))-b.left
+            let gy = y+gfx_i16(a,p+10)-b.top
+            let gw = gfx_u16(a,p+4)
+            let gh = gfx_u16(a,p+6)
+            let start = atlas+gfx_i32(a,p).to_u64()
+            for v in 0i32..gh {
+                for u in 0i32..gw {
+                    blend(mut f,gx+u,gy+v,c,a[start+(v*gw+u).to_u64()])
+                }
+            }
+            cursor += gfx_i32(a,p+12)
+        }
+    }
+}

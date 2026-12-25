@@ -1,0 +1,111 @@
+namespace trainer
+
+priv fn chart_count_title(page: i32) -> [u8] {
+    match page {
+        0=>b"HI-LO CARD TAGS", 1=>b"TRUE COUNT", 2=>b"COUNT CONVERSION",
+        3=>b"BET SIZING STEPS", 4=>b"EXAMPLE BET RAMP", 5=>b"INSURANCE",
+        6=>b"HI-LO INDEX KEY", _=>b"HI-LO PLAY INDICES"
+    }
+}
+
+priv fn chart_count_hint(page: i32) -> [u8] {
+    match page {
+        0=>b"High RC: more high cards remain",
+        1=>b"Game indices use actual undealt cards",
+        2=>b"RC counts cards; TC adjusts for depth",
+        3=>b"Example ramp; you choose the wager",
+        4=>b"Example only; not an optimal bet policy",
+        5=>b"6/8 decks: +3 index; 1 deck: Basic",
+        6=>b"BJA 2018 H17/S17 index policy",
+        _=>b"Apply surrender before hard-total indices"
+    }
+}
+
+priv fn chart_count_rows(page: i32) -> [u8] {
+    match page {
+        0=>b"2 3 4 5 6|7 8 9|10 J Q K A|New shoe: RC starts at 0|Count exposed faces only",
+        1=>b"TC|Decks left|Indices truncate toward 0|+2.9 -> +2   -2.9 -> -2|Unseen burn / hole: no tag",
+        2=>b"RC +6 / 3 decks|RC +6 / 2 decks|RC +6 / 1.5 decks|RC -5 / 2 decks|-2.5 truncates to",
+        3=>b"Before each deal: read whole TC.|Get units from the next page.|Bet = table minimum x units.|+2 with a $5 minimum = $20.|Cap at table limit and your funds.",
+        4=>b"TC <= 0|TC +1|TC +2|TC +3|TC >= +4",
+        5=>b"Take if TC >= +3|Below index: decline|Only when affordable|Basic strategy: decline|Same H17 / S17 index",
+        _=>b"H = H17 only; S = S17 only|S19 = soft19; LS16 = hard16|LS rows need legal surrender|Otherwise basic, unless else shown|Only take legal listed actions"
+    }
+}
+
+priv fn chart_units(i: i32) -> i32 {
+    match i { 0=>1, 1=>2, 2=>4, 3=>8, _=>12 }
+}
+
+priv fn chart_count_line(mut f: [u16], a: [u8], page: i32, i: i32) {
+    let left = [0u8;80]
+    let right = [0u8;40]
+    selection(mut left,chart_count_rows(page),i)
+    let c = gfx_white()
+    if page == 0 {
+        selection(mut right,b"+1|0|-1",i)
+        if i == 0 { c = rgb(71,238,151) }
+        if i == 2 { c = rgb(255,91,108) }
+    } else if page == 1 { selection(mut right,b"RC / decks left|Undealt / 52",i) }
+    else if page == 2 { selection(mut right,b"TC +2|TC +3|TC +4|-2.5|Index -2",i) }
+    else if page == 4 {
+        add(mut left,b"  ")
+        num(mut left,chart_units(i))
+        add(mut left,b"u")
+        cash(mut right,chart_units(i)*500,false)
+    }
+    let limit = if right[0] == 0 {224i32} else {140i32}
+    let size = 13i32
+    while size > 10 && tw(a,left,size,true)>limit { size -= 1 }
+    label(mut f,a,8,28+i*16,left,size,c,true,0)
+    label(mut f,a,232,28+i*16,right,13,c,true,2)
+}
+
+priv fn chart_action(action:i32)->[u8] {
+    match action {0=>b"Hit",1=>b"Stand",2=>b"Double",3=>b"Split",4=>b"Surr.",_=>b"basic"}
+}
+
+priv fn chart_index(mut f: [u16], a: [u8], idx: i32, y: i32) {
+    let name = [0u8;12]
+    let kind = dev(idx,0)
+    selection(mut name,b"T,T|S|H|LS",kind)
+    if kind != 0 { num(mut name,dev(idx,1)) }
+    let condition = dev(idx,4)
+    let gate = [0u8;16]
+    selection(mut gate,b"TC>=|TC<=|RC>0|RC<0",condition)
+    if condition < 2 { signed(mut gate,dev(idx,5)) }
+    let rules = [0u8;4]
+    selection(mut rules,b"|H|S",dev(idx,3))
+    let other = [0u8;32]
+    add(mut other,b"else ")
+    add(mut other,chart_action(dev(idx,7)))
+    label(mut f,a,8,y,name,13,gfx_white(),true,0)
+    label(mut f,a,54,y,chart_up(dev(idx,2)),13,gfx_white(),true,0)
+    label(mut f,a,85,y,gate,11,gfx_white(),true,0)
+    label(mut f,a,161,y,chart_action(dev(idx,6)),12,gfx_gold(),true,0)
+    label(mut f,a,231,y,rules,9,gfx_muted(),true,2)
+    label(mut f,a,85,y+12,other,8,gfx_muted(),false,0)
+}
+
+priv fn chart_count(mut f: [u16], a: [u8], page: i32) {
+    fill(mut f,gfx_bg())
+    label(mut f,a,8,2,chart_count_title(page),14,gfx_gold(),true,0)
+    let mark = [0u8;12]
+    pair_num(mut mark,page+1,b"/",15)
+    label(mut f,a,232,4,mark,10,gfx_muted(),false,2)
+    if page < 7 {
+        for i in 0i32..5 { chart_count_line(mut f,a,page,i) }
+    } else {
+        label(mut f,a,8,22,b"HAND",8,gfx_muted(),false,0)
+        label(mut f,a,54,22,b"UP",8,gfx_muted(),false,0)
+        label(mut f,a,85,22,b"COUNT",8,gfx_muted(),false,0)
+        label(mut f,a,161,22,b"PLAY",8,gfx_muted(),false,0)
+        for i in 0i32..4 {
+            let idx = (page-7)*4+i
+            if idx < 30 { chart_index(mut f,a,idx,33+20*i) }
+        }
+    }
+    label(mut f,a,120,112,chart_count_hint(page),9,gfx_muted(),false,1)
+    rect(mut f,0,122,240,13,gfx_dark())
+    label(mut f,a,120,124,b"GREY: PREV  BLUE: NEXT",10,gfx_muted(),false,1)
+}

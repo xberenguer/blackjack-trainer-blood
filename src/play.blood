@@ -1,0 +1,299 @@
+namespace trainer
+
+priv fn tag_value(face:i32)->i32 {
+    let v=eng_value(face)
+    if v<=6 {1} else if v>=10 {-1} else {0}
+}
+priv fn observe(mut s:[i32]) {
+    let rc=0i32
+    let n=0i32
+    for id in 0u64..(52*s[31]).to_u64() {
+        if s[3584+id]!=0 {n+=1
+            rc+=tag_value(id.to_i32())}
+    }
+    if n!=s[OBSERVED] {s[AID]=0}
+    s[OBSERVED]=n
+    s[RUNNING]=rc
+}
+priv fn tc(s:[i32])->i32 {52*s[RUNNING]/imax(1,s[31]*52-s[13])}
+priv fn pair_value(s:[i32],h:u64)->i32 {
+    if s[h]==2 && eng_value(s[h+12])==eng_value(s[h+13]) {eng_value(s[h+12])} else {0}
+}
+priv fn index_lookup(kind:i32,v:i32,up:i32,gate:i32)->i32 {
+    for i in 0i32..30 {
+        if dev(i,0)==kind && dev(i,1)==v && dev(i,2)==up && (dev(i,3)&gate)!=0 {return i}
+    }
+    -1
+}
+priv fn index_rule(s:[i32],h:u64,up:i32,pair:i32,mask:i32,base:i32)->i32 {
+    if s[POLICY]==0 || s[31]==1 || s[13]>=s[31]*52 {return -1}
+    let gate=2-s[32]
+    if pair==10 {return index_lookup(0,10,up,gate)}
+    if base==3 {return -1}
+    if s[h+2]==0 && (mask&16)!=0 {
+        let idx=index_lookup(3,s[h+1],up,gate)
+        if idx>=0 || base==4 {return idx}
+    }
+    index_lookup(2-s[h+2],s[h+1],up,gate)
+}
+priv fn index_answer(i:i32,rc:i32,t:i32)->i32 {
+    let hit=match dev(i,4) {0=>t>=dev(i,5),1=>t<=dev(i,5),2=>rc>0,_=>rc<0}
+    dev(i,if hit {6} else {7})
+}
+priv fn advice_for(s:[i32],up:i32)->i32 {
+    if s[0]==2 {
+        return 5+yes(s[POLICY]==1 && s[31]!=1 && tc(s)>=3 && s[1]>=s[315]/2)
+    }
+    let h=eng_hand(s[16])
+    let mask=eng_legal(s)
+    let pair=pair_value(s,h)
+    let base=eng_chart(s[h+1],s[h+2]!=0,pair,up,mask,s[31]==1,s[33]!=0,s[32]!=0)
+    let i=index_rule(s,h,up,pair,mask,base)
+    if i>=0 {
+        let act=index_answer(i,s[RUNNING],tc(s))
+        if act>=0 && (mask & (1i32<<act))!=0 {return act}
+    }
+    base
+}
+priv fn log_at(s:[i32],ago:i32)->u64 {
+    LOGBOOK+((s[DECISIONS]+HISTORY_CAP-1-ago)%HISTORY_CAP).to_u64()*40
+}
+priv fn reset_training(mut s:[i32]) {
+    for i in DECISIONS..NOTICE_ID {s[i]=0}
+    for j in QUESTIONS..AID {s[j]=0}
+    for j in SCORES..4238 {s[j]=0}
+    drill_clear(mut s)
+    for j in 5800u64..6400 {s[j]=0}
+    for j in 7200u64..8187 {s[j]=0}
+    s[REVIEW_DUE]=0
+    s[TEST_ROUND]=0
+    s[ROUND_COUNT]=0
+}
+priv fn choose(mut s:[i32],act:i32) {
+    if busy(s) || act<0 || act>6 {return}
+    if act>=5 {
+        if s[0]!=2 || (act==6 && s[1]<s[315]/2) {return}
+    } else if s[0]!=3 || (eng_legal(s)&(1i32<<act))==0 {return}
+    // A coach pause can be left through a menu or mode change. That
+    // keeps the current decision token until a play actually succeeds.
+    if s[MODE]!=0 && s[GRADED]==0 {
+        let h=eng_hand(s[16])
+        let up=eng_value(s[268])
+        let best=advice_for(s,up)
+        let assisted=s[SHOWN_HELP]==1 || s[MODE]==3 || s[COUNT]!=0
+        if assisted {s[ASSISTED]+=1}
+        else if act==best {s[CORRECT]+=1} else {s[ERRORS]+=1}
+        s[DECISIONS]+=1
+        s[ROUND_COUNT]+=1
+        s[BEST]=best
+        s[PENDING]=act
+        let k=log_at(s,0)
+        s[k]=s[9]+1
+        s[k+1]=s[16]
+        s[k+2]=s[h+1]
+        s[k+3]=s[h+2]
+        s[k+4]=pair_value(s,h)
+        s[k+5]=up
+        s[k+6]=act
+        s[k+7]=best
+        s[k+8]=yes(assisted)
+        s[k+9]=tc(s)
+        s[k+10]=s[RUNNING]
+        s[k+11]=s[MODE]
+        s[k+12]=s[POLICY]
+        s[k+13]=s[30]
+        s[k+14]=s[31]
+        s[k+15]=s[h+3]
+        let values=[0i32;6]
+        let raw=[0.0f64;5]
+        let evaluated=ev_analyze(s,mut values,mut raw)
+        s[k+16]=evaluated
+        for j in 0u64..6 {s[k+17+j]=values[j]}
+        s[k+23]=s[h]
+        s[k+24]=if act>=5 {1+2*yes(s[1]>=s[315]/2)} else {eng_legal(s)}
+        for j in 0u64..5 {s[k+25+j]=0
+            s[k+32+j]=s[h+12+j]}
+        if act<5 {
+            for d in 2i32..12 {
+                let q=k+25+advice_for(s,d).to_u64()
+                s[q]=s[q] | (1i32<<(d-2))
+            }
+        }
+        s[k+30]=reason_id(s,best)
+        s[k+31]=s[SESSION_ID]
+        s[k+37]=s[h+5]
+        s[k+38]=s[32]
+        s[k+39]=s[33]
+        let category=if act>=5 {3i32} else if s[k+4]>0 {2i32} else {s[h+2]}
+        let score=SCORES+4*category.to_u64()
+        s[score]+=1
+        let col=if assisted {3u64} else if act==best {1u64} else {2u64}
+        s[score+col]+=1
+        if !assisted && act==best {s[STREAK]+=1
+            s[LONGEST]=imax(s[LONGEST],s[STREAK])}
+        else {s[STREAK]=0}
+        session_decision(mut s,k)
+        if s[MODE]==2 && act!=best {
+            s[GRADED]=1
+            go(mut s,V_COACH_CHECK,1)
+            return}
+    }
+    perform(mut s,act)
+}
+priv fn after(mut s:[i32],previous:i32) {
+    observe(mut s)
+    if s[0]==5 && previous!=5 {
+        let bj=false
+        for j in 0i32..s[15] {
+            if s[eng_hand(j)+9]==4 {bj=true}
+        }
+        sound(mut s,if bj {6} else if s[8]>0 {5} else if s[8]<0 {8} else {7},false)
+        s[REVIEW_DUE]=s[NOW]+900
+        s[ROUNDS]+=1
+        session_record(mut s)
+    }
+    if (s[0]==4 || s[0]==7) && s[0]!=previous {
+        s[CLOCK]=s[NOW]
+        if s[0]==4 {sound(mut s,3,false)}
+    }
+    if s[26]>s[RECOVERED] {
+        s[RECOVERED]=s[26]
+        notice(mut s,19,V_TABLE,0)
+    }
+}
+priv fn queue_draws(mut s:[i32],who:i32,oldpos:i32,shoe:i32,phase:i32) {
+    let n=0i32
+    if who!=0 || s[15]>1 || s[0]==7 {
+        for i in 0i32..s[eng_header(who)] {
+            let h=eng_hand(who*4+i)
+            for k in 0u64..s[h].to_u64() {
+                if shoe!=s[17] || s[h+34+k]>=oldpos {
+                    s[FACES+n.to_u64()]=i
+                    n+=1
+                    break
+                }
+            }
+        }
+    }
+    if n>0 {
+        s[REVEAL_LENGTH]=n
+        s[REVEAL_HAND]=0
+        s[FACE_PHASE]=phase
+        s[FACE_SEAT]=who
+        s[REVEAL_AT]=s[NOW]
+    } else {after(mut s,phase)}
+}
+priv fn perform(mut s:[i32],act:i32) {
+    let p=s[0]
+    let pos=s[13]
+    let shoe=s[17]
+    let ok=if act>=5 {eng_insure(mut s,act==6)} else {eng_act(mut s,act)}
+    if !ok {return}
+    s[GRADED]=0
+    s[SHOWN_HELP]=0
+    s[HAND_INDEX]=imin(s[16],s[15]-1)
+    if s[13]>pos {
+        for k in pos..s[13] {sound(mut s,2,false)}
+    }
+    queue_draws(mut s,0,pos,shoe,p)
+}
+priv fn coach_review(s:[i32])->bool {
+    s[0]==5 && s[MODE]==2 && s[REVIEW_DUE]!=0 && s[ROUND_COUNT]>0 && !busy(s)
+}
+priv fn review(mut s:[i32])->bool {
+    let coach=coach_review(s)
+    s[REVIEW_DUE]=0
+    if coach || (s[MODE]==1 && s[TEST_ROUND]!=0) {
+        go(mut s,V_ROUND_REVIEW,0)
+        s[PAGE]=yes(coach)
+        return true
+    }
+    false
+}
+priv fn deal(mut s:[i32]) {
+    if busy(s) {return}
+    if s[0]==5 && s[REVIEW_DUE]!=0 && review(mut s) {return}
+    if s[AUTO_WAGER]!=0 && s[SKIP]==0 && !eng_needs_shuffle(s) {
+        auto_wager(mut s)
+        return
+    }
+    if s[1]<s[37] {go(mut s,V_REFILL,0)
+        return}
+    if s[1]<s[4] {notice(mut s,4,V_WAGER,0)
+        return}
+    if eng_needs_shuffle(s) {
+        if s[0]!=0 && eng_shuffle(mut s) {new_cut(mut s)}
+        sound(mut s,9,false)
+        return
+    }
+    s[SKIP]=0
+    s[BEFORE_CHIPS]=s[1]-s[4]
+    s[4215]=s[4]
+    if eng_deal(mut s) {
+        s[TEST_ROUND]=yes(s[MODE]==1)
+        s[ROUND_COUNT]=0
+        s[HAND_INDEX]=0
+        s[GRADED]=0
+        s[SHOWN_HELP]=0
+        go(mut s,V_TABLE,0)
+        s[REVEAL]=1
+        s[REVEAL_AT]=s[NOW]
+    }
+}
+priv fn pace(s:[i32],normal:i32,fast:i32)->i32 {if s[FAST]==1 {fast} else {normal}}
+priv fn tick(mut s:[i32])->bool {
+    let dirty=false
+    let now=s[NOW]
+    if s[VOLUME_TILL]!=0 && now>=s[VOLUME_TILL] {s[VOLUME_TILL]=0
+        dirty=true}
+    if s[TOAST_TILL]!=0 && now>=s[TOAST_TILL] {s[TOAST_TILL]=0
+        dirty=true}
+    if s[VIEW]!=V_TABLE {return dirty}
+    if s[REVIEW_DUE]!=0 && now>=s[REVIEW_DUE] && s[MODE]!=2 && !busy(s) {
+        if review(mut s) {return true}
+    }
+    if s[REVEAL_LENGTH]!=0 {
+        let split=s[15]>1 && s[FACE_SEAT]==0
+        let delay=if !split {pace(s,750,400)} else if s[MODE]==3 {2000} else {pace(s,1200,900)}
+        if now-s[REVEAL_AT]>=delay {
+            s[REVEAL_AT]=now
+            s[REVEAL_HAND]+=1
+            if s[REVEAL_HAND]>=s[REVEAL_LENGTH] {
+                s[REVEAL_HAND]=0
+                s[REVEAL_LENGTH]=0
+                let prev=s[FACE_PHASE]
+                after(mut s,prev)
+                s[CLOCK]=now
+            }
+            return true
+        }
+    } else if s[REVEAL]!=0 {
+        let delay=if s[23]>0 && s[REVEAL]>=5 {pace(s,750,400)} else {pace(s,180,120)}
+        if now-s[REVEAL_AT]>=delay {
+            s[REVEAL_AT]=now
+            if s[REVEAL]<5+s[23] {s[REVEAL]+=1
+                sound(mut s,2,false)}
+            else {s[REVEAL]=0
+                after(mut s,1)}
+            return true
+        }
+    } else if (s[0]==4 || s[0]==7) && now-s[CLOCK]>=pace(s,650,325) {
+        s[CLOCK]=now
+        let pos=s[13]
+        if s[0]==4 {
+            if eng_dealer(mut s) {
+                if s[13]>pos {sound(mut s,2,false)}
+                after(mut s,4)
+            }
+        } else {
+            let who=eng_owner(s,s[25])
+            let shoe=s[17]
+            if eng_other(mut s) {
+                if s[13]>pos || shoe!=s[17] {sound(mut s,2,false)}
+                queue_draws(mut s,who,pos,shoe,7)
+            }
+        }
+        return true
+    }
+    dirty
+}

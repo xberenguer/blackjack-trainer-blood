@@ -1,0 +1,140 @@
+namespace trainer
+
+test "count grades use the shown half deck and separate assisted retries" {
+    let s=[0i32;21504]
+    assert boot(mut s,109,0,16)==1
+    s[13]=175
+    s[OBSERVED]=174
+    s[RUNNING]= -13
+    practice_pick(mut s,V_COUNT_PRACTICE,2)
+    assert s[VIEW]==V_COUNT_ANSWER && practice_half(practice_left(s))==5
+    for i in 0i32..5 {practice_event(mut s,TAP_G)}
+    practice_event(mut s,CHORD)
+    assert s[VIEW]==V_COUNT_RESULT && s[RIGHT]==1 && s[AID]==4
+    practice_event(mut s,CHORD)
+    assert s[QUESTIONS]==1
+    practice_event(mut s,TAP_G)
+    practice_event(mut s,CHORD)
+    assert s[QUESTIONS]==2 && s[RIGHT]==1 && s[HINTED]==1 && s[WRONG]==0
+    practice_count(mut s,0)
+    practice_event(mut s,CHORD)
+    assert s[QUESTIONS]==3 && s[WRONG]==1 && s[AID]==5
+    assert s[COUNT_SCORES+8]==2 && s[COUNT_SCORES+11]==1
+}
+
+test "deck estimate accepts exactly half a deck of error" {
+    let s=[0i32;21504]
+    assert boot(mut s,109,0,16)==1
+    s[13]=208
+    practice_count(mut s,1)
+    practice_event(mut s,TAP_G)
+    assert s[ANSWER]==0
+    s[ANSWER]=3
+    practice_event(mut s,CHORD)
+    assert s[RIGHT]==1 && s[AID]==2
+    s[13]=207
+    s[AID]=0
+    practice_count(mut s,1)
+    s[ANSWER]=3
+    practice_event(mut s,CHORD)
+    assert s[WRONG]==1 && s[RIGHT]==1
+    s[13]=312
+    practice_count(mut s,2)
+    assert s[VIEW]==V_NOTICE && s[NOTICE_ID]==20
+}
+
+test "practice ring wraps at 128 and old session records cannot reveal a live answer" {
+    let s=[0i32;21504]
+    assert boot(mut s,109,0,16)==1
+    for i in 0i32..130 {
+        s[13]=i
+        s[OBSERVED]=i
+        s[AID]=0
+        practice_count(mut s,0)
+        practice_event(mut s,CHORD)
+    }
+    assert s[QUESTIONS]==130 && s[RIGHT]==130
+    assert s[practice_record(s,false,0)+1]%512==183
+    assert s[practice_record(s,false,127)+1]%512==310
+    go(mut s,V_COUNT_HISTORY,0)
+    s[AID]=0
+    practice_history(mut s)
+    assert s[AID]==1
+    s[AID]=0
+    practice_session(mut s)
+    practice_history(mut s)
+    assert s[AID]==0 && s[QUESTIONS]==130
+    s[PAGE]=127
+    practice_event(mut s,TAP_G)
+    assert s[PAGE]==0
+}
+
+test "wager caps apply in table bankroll then five dollar order" {
+    let s=[0i32;21504]
+    assert boot(mut s,109,0,16)==1
+    s[1]=1799
+    s[13]=260
+    s[OBSERVED]=259
+    s[RUNNING]=4
+    s[38]=3000
+    auto_wager(mut s)
+    assert s[VIEW]==V_WAGER_ANSWER && s[WAGER_PENDING+4]==1500
+    assert s[WAGER_PENDING+6]==28
+    practice_wager_pick(mut s,2)
+    assert s[WAGER_PENDING+5]==1500
+    practice_wager_pick(mut s,4)
+    assert s[VIEW]==V_WAGER_RESULT && s[WAGER_SCORES+1]==1
+    assert s[WAGER_SCORES+21]==1
+    auto_wager(mut s)
+    practice_wager_pick(mut s,5)
+    assert s[WAGER_SCORES+3]==1 && s[WAGER_SCORES+2]==0
+    assert s[1]==1799 && s[4]==500
+}
+
+test "help, stale checkpoint, unfunded minimum and refill" {
+    let s=[0i32;21504]
+    assert boot(mut s,109,0,16)==1
+    auto_wager(mut s)
+    practice_wager_pick(mut s,6)
+    assert s[VIEW]==V_WAGER_HELP && s[AID]==7
+    practice_event(mut s,TAP_B)
+    practice_wager_pick(mut s,4)
+    assert s[WAGER_SCORES+3]==1 && s[WAGER_SCORES+1]==0
+    auto_wager(mut s)
+    s[1]=250
+    practice_wager_pick(mut s,4)
+    assert s[NOTICE_ID]==25 && s[WAGER_SCORES]==1
+    s[AID]=0
+    auto_wager(mut s)
+    practice_wager_pick(mut s,4)
+    assert s[NOTICE_ID]==24 && s[WAGER_SCORES]==1
+    auto_wager(mut s)
+    practice_wager_pick(mut s,5)
+    assert s[WAGER_SCORES+25]==1
+    practice_event(mut s,TAP_B)
+    assert s[1]==100250 && s[VIEW]==V_CUT
+}
+
+test "resetting scores preserves the ramp and automatic prompt setting" {
+    let s=[0i32;21504]
+    assert boot(mut s,109,0,16)==1
+    practice_pick(mut s,V_WAGER_PRACTICE,0)
+    practice_pick(mut s,V_WAGER_PRACTICE,2)
+    assert s[VIEW]==V_WAGER_POLICY && practice_units(s,0)==1
+    practice_event(mut s,TAP_B)
+    assert practice_units(s,0)==2
+    auto_wager(mut s)
+    practice_wager_pick(mut s,4)
+    assert s[WAGER_SCORES+2]==1
+    reset_training(mut s)
+    assert s[WAGER_SCORES]==0 && s[AUTO_WAGER]==1 && practice_units(s,0)==2
+}
+
+test "count decimals round at half cents" {
+    assert practice_round(52,32)==162
+    assert practice_round(156,32)==488
+    assert practice_round(156,160)==97
+    assert practice_round(780,160)==488
+    assert practice_round(312,320)==97
+    assert practice_round(416,312)==133
+}

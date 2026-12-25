@@ -1,0 +1,250 @@
+namespace trainer
+
+// Synthetic practice uses only this independent state. Neither the live shoe
+// nor the gameplay RNG participates. 6400..6401 RNG, 6402 last token,
+// 6403 history count, 6404 next slot, 6405 return cursor, 6408..6411 pending.
+// A record is [token, replay parent or zero, target + 32*profile + 256*boundary,
+// answer + 8*assisted]. The public cards, funding, count and rules follow
+// uniquely from those inputs. 6424..6679 hold two banks of 32 counters.
+// 6680..7191 hold 128 chronological records in a circular buffer.
+priv const DRILL_Q: u64 = 6408
+priv const DRILL_LOG: u64 = 6680
+
+priv fn drill_name(i:i32)->[u8] {
+    match i {
+        0=>b"Tens vs4",1=>b"Tens vs5",2=>b"Tens vs6",3=>b"Soft19 vs4",
+        4=>b"Soft19 vs5",5=>b"Soft19 vs6 H17",6=>b"Soft19 vs6 S17",7=>b"Soft17 vs2",
+        8=>b"Hard16 vs9",9=>b"Hard16 vs10",10=>b"Hard16 vsA H17",11=>b"Hard15 vs10",
+        12=>b"Hard15 vsA H17",13=>b"Hard13 vs2",14=>b"Hard12 vs2",15=>b"Hard12 vs3",
+        16=>b"Hard12 vs4",17=>b"Hard11 vsA S17",18=>b"Hard10 vs10",19=>b"Hard10 vsA H17",
+        20=>b"Hard10 vsA S17",21=>b"Hard9 vs2",22=>b"Hard9 vs7",23=>b"Hard8 vs6",
+        24=>b"Surrender16 vs8",25=>b"Surrender16 vs9",26=>b"Surrender15 vs9",
+        27=>b"Surrender15 vs10",28=>b"Surrender15 vsA H17",29=>b"Surrender15 vsA S17",
+        30=>b"Insurance / even money",_=>b"Mixed targets"
+    }
+}
+
+priv fn drill_title(mut buf:[u8],target:i32) { add(mut buf,ch(target==31,b"Mixed",drill_name(target))) }
+
+@overflow(wrap)
+priv fn drill_random(mut s:[i32],n:i32)->i32 {
+    let x = (s[6401].to_u32().to_u64()<<32) | s[6400].to_u32().to_u64()
+    if x == 0 {
+        let seed = (s[BOOT_HI].to_u32().to_u64()<<32) | s[BOOT_LO].to_u32().to_u64()
+        x = seed ^ 0x444556494154494fu64
+        if x == 0 { x = 0x4452494c4c534545u64 }
+    }
+    // The only bounds are 3 and 31. Use 2^32 mod n and 2^64 mod n.
+    let base = if n == 3 { 1u32 } else { 4u32 }
+    let threshold = (base*base).to_u64()
+    loop {
+        x = x ^ (x<<13)
+        x = x ^ (x>>7)
+        x = x ^ (x<<17)
+        if x >= threshold { break }
+    }
+    s[6400] = eng_low(x)
+    s[6401] = eng_high(x)
+    let m = n.to_u32()
+    (((s[6401].to_u32()%m)*base + (s[6400].to_u32()%m))%m).to_i32()
+}
+
+priv fn drill_enabled(id:i32,profile:i32)->bool {
+    if id==30 { return true }
+    let gate=if profile==1 { 2i32 } else { 1i32 }
+    (dev(id,3)&gate)!=0 && !(id>=24 && profile==3)
+}
+
+priv fn drill_rc(code:i32)->i32 {
+    let id=code%32
+    let delta=code/256-1
+    if id==30 {return 9+delta}
+    let kind=dev(id,4)
+    let t=dev(id,5)
+    let base=match kind {
+        0=>if t>0 {3*t} else {3*t-2},
+        1=>if t<0 {3*t} else {3*t+2},
+        2=>1,
+        _=>-1
+    }
+    base+delta
+}
+
+priv fn drill_reached(code:i32)->bool {
+    let id=code%32
+    let rc=drill_rc(code)
+    if id==30 {return rc/3>=3}
+    match dev(id,4) {
+        0=>rc/3>=dev(id,5),1=>rc/3<=dev(id,5),2=>rc>0,_=>rc<0
+    }
+}
+
+priv fn drill_mask(code:i32)->i32 {
+    let id=code%32
+    let ls=(code/32)%8!=3
+    // A hard 15 or 16 on a late-surrender table is a three-card question.
+    if id==30 || (ls && id>=8 && id<=12) {return 3}
+    let mask=if ls {23i32} else {7i32}
+    if id<=2 {mask+8} else {mask}
+}
+
+priv fn drill_basic(code:i32)->i32 {
+    let id=code%32
+    if id==30 {return 0}
+    let profile=(code/32)%8
+    let total=if id<=2 {20i32} else {dev(id,1)}
+    let pair=if id<=2 {10i32} else {0i32}
+    eng_chart(total,dev(id,0)==1,pair,dev(id,2),drill_mask(code),false,profile!=4,profile!=1)
+}
+
+priv fn drill_best(code:i32)->i32 {
+    let id=code%32
+    let reached=drill_reached(code)
+    if id==30 {return yes(reached)}
+    let pick=dev(id,if reached {6i32} else {7i32})
+    if pick>=0 && (drill_mask(code)&(1i32<<pick))!=0 {pick} else {drill_basic(code)}
+}
+
+priv fn drill_count(mask:i32)->i32 {
+    let count=0i32
+    for i in 0i32..5 {
+        if (mask&(1i32<<i))!=0 {count+=1}
+    }
+    count
+}
+
+priv fn drill_pick(mask:i32,index:i32)->i32 {
+    let cursor=0i32
+    for i in 0i32..5 {
+        if (mask&(1i32<<i))!=0 {
+            if cursor==index {return i}
+            cursor+=1
+        }
+    }
+    -1
+}
+
+priv fn drill_entry(s:[i32],offset:i32)->u64 {
+    DRILL_LOG + 4*((s[6404]+127-offset)%128).to_u64()
+}
+
+priv fn drill_cancel(mut s:[i32]) {
+    for i in 0u64..4 {s[DRILL_Q+i]=0}
+}
+
+priv fn drill_clear(mut s:[i32]) {
+    for i in 6403u64..7192 {s[i]=0}
+}
+
+priv fn drill_start(mut s:[i32],replay:bool) {
+    if busy(s) {notice(mut s,30,V_DEVIATION_PRACTICE,0)
+        return}
+    drill_cancel(mut s)
+    if s[6402]==2147483647 {notice(mut s,33,V_DEVIATION_PRACTICE,0)
+        return}
+    s[6402]+=1
+    let code= -1i32
+    if replay {
+        let count=s[6403]
+        for i in 0i32..count {
+            let r=drill_entry(s,i)
+            if s[r+3]<8 && s[r+3]!=drill_best(s[r+2]) {
+                code=s[r+2]
+                s[DRILL_Q+1]=s[r]
+                break
+            }
+        }
+    } else {
+        let boundary=if s[DRILL_MIX]==0 {drill_random(mut s,3)} else {s[DRILL_MIX]-1}
+        let mixed=s[DRILL_TARGET]==31
+        let start=if mixed {drill_random(mut s,31)} else {s[DRILL_TARGET]}
+        let limit=if mixed {31i32} else {1i32}
+        for k in 0i32..limit {
+            let id=(start+k)%31
+            if drill_enabled(id,s[DRILL_PROFILE]) {
+                code=id+32*s[DRILL_PROFILE]+256*boundary
+                break
+            }
+        }
+    }
+    if code<0 {
+        notice(mut s,if replay {31i32} else {32i32},V_DEVIATION_PRACTICE,0)
+        return
+    }
+    s[DRILL_Q]=s[6402]
+    s[DRILL_Q+2]=code
+    s[6405]=0
+    go(mut s,V_DEVIATION_QUESTION,0)
+}
+
+priv fn drill_stats_base(index:i32,replay:bool)->u64 {
+    6424+4*index.to_u64()+(if replay {128u64} else {0u64})
+}
+
+priv fn drill_submit(mut s:[i32],action:i32) {
+    let code=s[DRILL_Q+2]
+    if s[DRILL_Q]==0 || action<0 || action>4 || (drill_mask(code)&(1i32<<action))==0 {return}
+    let replay=s[DRILL_Q+1]!=0
+    let correct=action==drill_best(code)
+    let field=if s[DRILL_Q+3]>=8 {3u64} else if correct {1u64} else {2u64}
+    for i in 0i32..2 {
+        let p=drill_stats_base(if i==0 {31i32} else {code%32},replay)
+        s[p]+=1
+        s[p+field]+=1
+    }
+    s[DRILL_Q+3]+=action
+    let slot=DRILL_LOG+4*s[6404].to_u64()
+    for i in 0u64..4 {s[slot+i]=s[DRILL_Q+i]}
+    s[6404]=(s[6404]+1)%128
+    s[6403]=imin(128,s[6403]+1)
+    drill_cancel(mut s)
+    sound(mut s,if correct {1i32} else {8i32},false)
+    go(mut s,V_DEVIATION_RESULT,0)
+}
+
+priv fn drill_event(mut s:[i32],event:i32) {
+    let v=s[VIEW]
+    let i=s[SELECTED]
+    let mask=drill_mask(s[DRILL_Q+2])
+    let n=drill_count(mask)
+    if event==TAP_G {
+        if v==V_DEVIATION_TARGET {s[SELECTED]=(i+1)%32}
+        else if v==V_DEVIATION_QUESTION {s[SELECTED]=(i+1)%(n+3)}
+        else if v==V_DEVIATION_RESULT {drill_start(mut s,false)}
+        else {
+            let pages=match v {
+                V_DEVIATION_CONTEXT=>3i32,V_DEVIATION_REFERENCE=>2,
+                V_DEVIATION_STATS=>33,V_DEVIATION_HISTORY=>imax(1,s[6403]*6),
+                V_DEVIATION_POLICY=>4,_=>1
+            }
+            s[PAGE]=(s[PAGE]+1)%pages
+        }
+        return
+    }
+    if event!=TAP_B {return}
+    if v==V_DEVIATION_PRACTICE {
+        if i==0 || i==4 {drill_start(mut s,i==4)}
+        else if i==1 {let target=s[DRILL_TARGET]
+            go(mut s,V_DEVIATION_TARGET,target)}
+        else if i==2 {s[DRILL_MIX]=(s[DRILL_MIX]+1)%4}
+        else if i==3 {s[DRILL_PROFILE]=(s[DRILL_PROFILE]+1)%6}
+        else if i==5 {go(mut s,V_DEVIATION_POLICY,0)}
+        else {go(mut s,V_PRACTICE_MENU,2)}
+    } else if v==V_DEVIATION_TARGET {
+        s[DRILL_TARGET]=i
+        go(mut s,V_DEVIATION_PRACTICE,0)
+    } else if v==V_DEVIATION_QUESTION {
+        if i<n {drill_submit(mut s,drill_pick(mask,i))}
+        else if i==n || i==n+1 {
+            s[6405]=i
+            if i==n+1 {s[DRILL_Q+3]=8}
+            go(mut s,if i==n {V_DEVIATION_CONTEXT} else {V_DEVIATION_REFERENCE},0)
+        } else {drill_cancel(mut s)
+            go(mut s,V_DEVIATION_PRACTICE,0)}
+    } else if v==V_DEVIATION_CONTEXT || v==V_DEVIATION_REFERENCE {
+        let row=s[6405]
+        go(mut s,V_DEVIATION_QUESTION,row)
+    } else if v==V_DEVIATION_STATS || v==V_DEVIATION_HISTORY {
+        go(mut s,V_DEVIATION_PROGRESS,v-V_DEVIATION_STATS)
+    } else {go(mut s,V_DEVIATION_PRACTICE,if v==V_DEVIATION_POLICY {5i32} else {0i32})}
+}

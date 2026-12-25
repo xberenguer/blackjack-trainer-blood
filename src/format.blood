@@ -1,0 +1,132 @@
+namespace trainer
+
+// Small zero-terminated buffers keep text formatting off the heap.
+priv fn imin(x:i32,y:i32)->i32 { if x < y { x } else { y } }
+priv fn imax(x:i32,y:i32)->i32 { if x > y { x } else { y } }
+priv fn clamp_i(v:i32,lo:i32,hi:i32)->i32 { imax(lo,imin(v,hi)) }
+priv fn yes(v:bool)->i32 { if v { 1 } else { 0 } }
+priv fn blen(buf:[u8])->u64 {
+    let n = 0u64
+    while n < buf.len() && buf[n] != 0 { n += 1 }
+    n
+}
+priv fn add(mut buf:[u8],part:[u8]) {
+    let n = blen(buf)
+    for k in 0u64..part.len() {
+        if part[k] == 0 || n+1 >= buf.len() { break }
+        buf[n]=part[k]
+        n+=1
+    }
+    if n<buf.len() { buf[n]=0 }
+}
+priv fn put(mut buf:[u8],part:[u8]) { buf[0]=0
+    add(mut buf,part)
+}
+priv fn digit(mut buf:[u8],n:i32) {
+    let b=blen(buf)
+    if b+1 < buf.len() {
+        buf[b]=(48+n).to_u8()
+        buf[b+1]=0
+    }
+}
+priv fn num(mut buf:[u8],value:i32) {
+    let n=value
+    if n<0 { add(mut buf,b"-")
+        n= -n
+    }
+    let factor=1i32
+    while n/factor>=10 { factor*=10 }
+    while factor>0 { digit(mut buf,n/factor%10)
+        factor/=10
+    }
+}
+priv fn signed(mut buf:[u8],value:i32) {
+    if value>=0 { add(mut buf,b"+") }
+    num(mut buf,value)
+}
+priv fn cash(mut buf:[u8],value:i32,sign:bool) {
+    let n=value
+    if n<0 { add(mut buf,b"-")
+        n= -n
+    } else if sign && n>0 { add(mut buf,b"+") }
+    add(mut buf,b"$")
+    num(mut buf,n/100)
+    if n%100 != 0 {
+        add(mut buf,b".")
+        digit(mut buf,n/10%10)
+        digit(mut buf,n%10)
+    }
+}
+priv fn pair_num(mut buf:[u8],n:i32,sep:[u8],d:i32) {
+    num(mut buf,n)
+    add(mut buf,sep)
+    num(mut buf,d)
+}
+priv fn selection(mut dst:[u8],set:[u8],wanted:i32) {
+    let cursor=0i32
+    let k=blen(dst)
+    for i in 0u64..set.len() {
+        if set[i]==124 { cursor+=1 }
+        else if cursor==wanted && k+1<dst.len() { dst[k]=set[i]
+            k+=1
+        }
+    }
+    if k<dst.len() { dst[k]=0 }
+}
+priv fn push_item(mut dst:[u8],at:u64,part:[u8])->u64 {
+    let k=at
+    for i in 0u64..part.len() {
+        if part[i]==0 || k+1>=dst.len() { break }
+        dst[k]=part[i]
+        k+=1
+    }
+    assert k<dst.len()
+    dst[k]=0
+    k+1
+}
+priv fn mode_name(m:i32)->[u8] {
+    match m { 1=>b"TEST",2=>b"COACH",3=>b"GUIDE",_=>b"OFF" }
+}
+priv fn move_name(n:i32)->[u8] {
+    match n {0=>b"HIT",1=>b"STAND",2=>b"DOUBLE",3=>b"SPLIT",4=>b"SURRENDER",
+        5=>b"DECLINE INSURANCE",6=>b"INSURE",_=>b""}
+}
+priv fn result_name(n:i32,pay:i32)->[u8] {
+    match n { 1=>b"WIN",2=>b"LOSE",3=>b"PUSH",4=>if pay==6 { b"BJ 6:5" } else { b"BJ 3:2" },
+        5=>b"BUST",6=>b"SURR",_=>b"PLAYING" }
+}
+priv fn deck(index:i32)->i32 { match index { 0=>1,1=>6,_=>8 } }
+priv fn onoff(id:i32)->[u8] { if id==0 { b"Off" } else { b"On" } }
+priv fn br_percent(s:[i32])->i32 { (s[BRIGHT]*100+127)/255 }
+priv fn preset_label(n:i32)->[u8] {
+    match n {
+        0=>b"H17 / DAS / LS / 3:2",
+        1=>b"S17 / DAS / LS / 3:2",
+        2=>b"H17 / DAS / no surrender",
+        3=>b"H17 / no DAS / LS / 3:2",
+        4=>b"H17 / DAS / LS / 6:5",
+        5=>b"High limit 6D H17 / $100-$10k",
+        6=>b"High limit 6D S17 / $100-$10k",
+        _=>b"Return",
+    }
+}
+priv fn profile_index(n:i32)->i32 { if n>2 { n-1 } else if n==2 { 0 } else { n } }
+priv fn depth_at(i:i32)->i32 {
+    match i {0=>50,1=>60,2=>70,3=>75,4=>80,5=>85,_=>90}
+}
+priv fn quick(s:[i32],i:i32)->i32 {
+    let m=match i { 0=>1i32,1=>2,2=>5,_=>20 }
+    imin(s[38],s[37]*m)
+}
+priv fn step_value(s:[i32],large:bool)->i32 {
+    let unit=if s[VIEW]==V_AMOUNT { s[37] } else { 500i32 }
+    if large { unit*5 } else { unit }
+}
+test "currency with half dollars" {
+    let t=[0u8;32]
+    cash(mut t,-250,true)
+    assert t[0]==45 && t[1]==36 && t[2]==50 && t[3]==46 && t[4]==53 && t[5]==48 && t[6]==0
+    t[0]=0
+    cash(mut t,100000,false)
+    assert blen(t)==5 && t[0]==36 && t[1]==49
+}

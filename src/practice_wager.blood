@@ -1,0 +1,115 @@
+namespace trainer
+
+priv fn practice_money(mut text:[u8],cents:i32) {
+    if cents<0 {add(mut text,b"NO BET / REFILL")}
+    else {cash(mut text,cents,false)}
+}
+
+priv fn practice_wager_reference(mut f:[u16],a:[u8],s:[i32],q:u64,answered:bool) {
+    let text=[0u8;80]
+    let flags=s[q+6]
+    put(mut text,b"RC ")
+    signed(mut text,s[q])
+    add(mut text,b" / TC ")
+    signed(mut text,s[q]*52/imax(1,s[q+1]%512))
+    add(mut text,b" (trunc)")
+    fit_label(mut f,a,8,24,text,12,WHITE,true)
+    if answered {
+        put(mut text,b"Your first choice ")
+        practice_money(mut text,s[q+5])
+        fit_label(mut f,a,8,43,text,13,WHITE,true)
+    } else {fit_label(mut f,a,8,43,b"EXAMPLE PRACTICE POLICY",12,MUTED,true)}
+    put(mut text,b"Example target ")
+    practice_money(mut text,s[q+4])
+    fit_label(mut f,a,8,62,text,15,GOLD,true)
+    put(mut text,b"Caps: table ")
+    add(mut text,ch((flags&4)!=0,b"yes",b"no"))
+    add(mut text,b" / bank ")
+    add(mut text,ch((flags&8)!=0,b"yes",b"no"))
+    add(mut text,b" / step ")
+    add(mut text,ch((flags&16)!=0,b"yes",b"no"))
+    fit_label(mut f,a,8,84,text,10,MUTED,true)
+    let aided=answered && (flags&2)!=0
+    fit_label(mut f,a,8,102,ch(aided,b"Assisted; excluded from personal accuracy",b"Example arithmetic; not an optimal ramp"),9,MUTED,true)
+}
+
+priv fn practice_wager_answer(mut f:[u16],a:[u8],s:[i32]) {
+    let text=[0u8;80]
+    let rows=[0u8;192]
+    let bet=s[WAGER_PENDING+5]
+    put(mut text,b"Bet ")
+    cash(mut text,bet,false)
+    add(mut text,b" / bank ")
+    cash(mut text,s[1],false)
+    add(mut text,b" / ")
+    cash(mut text,s[37],false)
+    add(mut text,b"-")
+    cash(mut text,s[38],false)
+    gfx_title(mut f,a,b"CHOOSE PRACTICE WAGER",text,gfx_bg())
+    let at=0u64
+    for i in 0i32..9 {
+        text[0]=0
+        selection(mut text,b"Add $5|Subtract $5|Add $25|Subtract $25|Submit |Cannot fund minimum|Show example answer|Manual play / no score|Cancel checkpoint",i)
+        if i==4 {cash(mut text,bet,false)}
+        at=push_item(mut rows,at,text)
+    }
+    gfx_list(mut f,a,rows,9,s[SELECTED],b"")
+}
+
+priv fn practice_wager_options(mut f:[u16],a:[u8],i:i32,refill:bool) {
+    let rows=[0u8;128]
+    let at=push_item(mut rows,0,ch(refill,b"Refill $1000 (deposit)",b"Play my chosen wager"))
+    at=push_item(mut rows,at,b"Edit manual wager")
+    at=push_item(mut rows,at,b"Another checkpoint")
+    at=push_item(mut rows,at,b"Wager practice")
+    at=push_item(mut rows,at,b"View reference")
+    gfx_list(mut f,a,rows,5,i,b"")
+}
+
+priv fn practice_wager_policy(mut f:[u16],a:[u8],s:[i32]) {
+    let text=[0u8;40]
+    let rows=[0u8;128]
+    gfx_title(mut f,a,b"EXAMPLE UNIT RAMP",b"Example arithmetic / not an optimal ramp",gfx_bg())
+    let at=0u64
+    for i in 0i32..5 {
+        text[0]=0
+        selection(mut text,b"TC <= 0|TC 1|TC 2|TC 3|TC >= 4",i)
+        add(mut text,b": ")
+        num(mut text,practice_units(s,i))
+        add(mut text,b" units")
+        at=push_item(mut rows,at,text)
+    }
+    at=push_item(mut rows,at,b"Return")
+    gfx_list(mut f,a,rows,6,s[SELECTED],b"Arithmetic example; not an optimal ramp")
+}
+
+priv fn practice_wager_screen(mut f:[u16],a:[u8],s:[i32]) {
+    let v=s[VIEW]
+    if v==V_WAGER_ANSWER {practice_wager_answer(mut f,a,s)}
+    else if v==V_WAGER_POLICY {practice_wager_policy(mut f,a,s)}
+    else if v==V_WAGER_HELP {
+        gfx_title(mut f,a,b"EXAMPLE ANSWER",b"",gfx_bg())
+        if s[WAGER_PENDING+2]==0 {fit_label(mut f,a,8,50,b"Checkpoint expired",16,WHITE,true)}
+        else {practice_wager_reference(mut f,a,s,WAGER_PENDING,false)}
+        gfx_footer(mut f,a,b"BLUE: ANSWER (ASSISTED)")
+    } else if v==V_WAGER_HISTORY {
+        gfx_title(mut f,a,b"WAGER HISTORY",b"",gfx_bg())
+        if s[WAGER_SCORES]==0 {
+            fit_label(mut f,a,8,48,b"No wager attempts recorded",15,WHITE,true)
+            fit_label(mut f,a,8,78,b"History stays in this session",11,MUTED,true)
+        } else {practice_wager_reference(mut f,a,s,practice_record(s,true,s[PAGE]),true)}
+        gfx_footer(mut f,a,b"GREY: HISTORY   BLUE: BACK")
+    } else if s[WAGER_SCORES]==0 {
+        gfx_title(mut f,a,b"WAGER RESULT",b"",gfx_bg())
+        fit_label(mut f,a,8,49,b"No first attempt recorded",16,WHITE,true)
+        gfx_footer(mut f,a,b"BLUE: BACK")
+    } else {
+        let q=practice_record(s,true,0)
+        let refill=s[q+5]<0
+        gfx_title(mut f,a,practice_feedback(s[q+6]&3,true),b"",gfx_bg())
+        if s[PAGE]==0 {
+            practice_wager_reference(mut f,a,s,q,true)
+            gfx_footer(mut f,a,ch(refill,b"GREY: OPTIONS   BLUE: REFILL",b"GREY: OPTIONS   BLUE: PLAY CHOICE"))
+        } else {practice_wager_options(mut f,a,s[SELECTED],refill)}
+    }
+}

@@ -1,0 +1,62 @@
+namespace trainer
+
+priv fn chart_reading(page: i32) -> [u8] {
+    match page {
+        0=>b"1. Match the chart to your table.|2. Pick Pairs, Soft or Hard.|3. Find your hand's row.|4. Find the dealer's upcard column.|5. Do what the cell says.|After a Hit, look up the new hand.",
+        1=>b"Pair: two equal-value cards.|Soft: an Ace still counts as 11.|Hard: everything else.|8+8: Pairs. A+7: Soft 18.|10+6: Hard 16.|10, J, Q and K all count as 10.",
+        5=>b"D = number of decks.|H17: dealer hits soft 17.|S17: dealer stands on soft 17.|DAS: doubling after a split.|LS: surrender after peek; lose half.|NO DAS / NO LS: not offered.",
+        6=>b"A + a ten-value card = blackjack.|Only the first two unsplit cards.|3:2: $15 profit on a $10 bet.|6:5: $12 profit on a $10 bet.|A split-hand 21 win pays 1:1.|Both blackjack: Push (bet back).",
+        _=>b"Capital letter: first choice.|Small letter: fallback move.|Dh: Double; otherwise Hit.|Ds: Double; otherwise Stand.|Rh/Rs: Surrender, else Hit/Stand.|Rp: Surrender, else Split, else Hit."
+    }
+}
+
+priv fn chart_example(mut line: [u8], r: ChartRules, cat: i32, i: i32) {
+    let value = match cat {0=>16i32,1=>18,_=>8}
+    let up = if cat == 0 {10i32} else {6i32}
+    let cell = chart_cell(r,cat,value,up)
+    if i == 0 {
+        selection(mut line,b"You: 10+6. Dealer: 10.|You: A+7. Dealer: 6.|You: 8+8. Dealer: 6.",cat)
+    } else if i == 1 {
+        selection(mut line,b"Use Hard row |Use Soft row |Use Pairs row ",cat)
+        chart_name(mut line,cat,value,value)
+        add(mut line,b", column ")
+        num(mut line,up)
+        add(mut line,b".")
+    } else if i == 2 {
+        add(mut line,b"The cell says ")
+        add(mut line,chart_code(cell))
+        add(mut line,b".")
+    } else if i == 3 {
+        selection(mut line,b"Hit: take another card.|Stand: take no more cards.|Double if legal and affordable.|Double if legal and affordable.|Split if legal and affordable.|Surrender if it is offered.|Surrender if it is offered.|Surrender; if blocked, Split.",cell)
+    } else if i == 4 {
+        selection(mut line,b"Look up the new hand again.|Wait for the dealer to finish.|If blocked: Hit instead.|If blocked: Stand instead.|If blocked: use its Hard/Soft row.|If blocked: Hit instead.|If blocked: Stand instead.|If both are blocked: Hit.",cell)
+    } else if cat == 0 && (cell == 5 || cell == 6) { add(mut line,b"On average, surrender loses less.") }
+    else if cat == 0 && cell == 0 { add(mut line,b"On average, Hit loses less than Stand.") }
+    else if cat == 1 && (cell == 2 || cell == 3) { add(mut line,b"Dealer 6 is weak. You cannot bust.") }
+    else if cat == 1 && cell == 1 { add(mut line,b"18 is strong against a dealer 6.") }
+    else if cat == 2 && cell == 4 { add(mut line,b"Two 8s play better than one 16.") }
+    else { add(mut line,b"Use the rules printed above.") }
+}
+
+priv fn chart_lesson_line(mut f: [u16], a: [u8], y: i32, msg: [u8], size: i32, c: u16, bold: bool, h: i32) {
+    label(mut f,a,120,y,msg,chart_fit(a,msg,size,bold,224,h,9),c,bold,1)
+}
+
+priv fn chart_lesson(mut f: [u16], a: [u8], r: ChartRules, page: i32) {
+    fill(mut f,gfx_bg())
+    let heading = [0u8;96]
+    selection(mut heading,b"READ A STRATEGY CHART|WHICH ROW?|EXAMPLE: HARD 16|EXAMPLE: SOFT 18|EXAMPLE: A PAIR|MATCH THE RULES|BLACKJACK PAYOUT|WHEN A MOVE IS BLOCKED",page)
+    add(mut heading,b"  ")
+    pair_num(mut heading,page+1,b"/",8)
+    chart_lesson_line(mut f,a,2,heading,14,gfx_gold(),true,17)
+    let ctx = [0u8;64]
+    chart_context(mut ctx,r,false)
+    chart_lesson_line(mut f,a,21,ctx,9,gfx_muted(),false,11)
+    for i in 0i32..6 {
+        let line = [0u8;96]
+        if page >= 2 && page <= 4 { chart_example(mut line,r,page-2,i) }
+        else { selection(mut line,chart_reading(page),i) }
+        chart_lesson_line(mut f,a,36+i*13,line,12,gfx_white(),false,13)
+    }
+    chart_lesson_line(mut f,a,124,b"GREY: PAGE   BLUE: CHART",10,gfx_muted(),false,11)
+}

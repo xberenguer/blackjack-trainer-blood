@@ -1,0 +1,172 @@
+namespace trainer
+
+priv fn practice_name(k:i32)->[u8] {
+    match k {0=>b"RUNNING COUNT",1=>b"DECKS LEFT",_=>b"TRUE COUNT"}
+}
+
+priv fn practice_decks(mut buf:[u8],half:i32) {
+    num(mut buf,half/2)
+    add(mut buf,ch(half%2==0,b".0",b".5"))
+}
+
+// Render TC with the same ties as division by a binary64 deck fraction.
+// At exactly half a cent the quotient is dyadic except when 160 or 320
+// cards remain. In those cases the deck fraction rounds up by a factor
+// of 1+2^-54. Only a remainder of 4/5 ulp can round past the exact value.
+priv fn practice_round(n:i32,d:i32)->i32 {
+    let cents=n*100/d
+    let rem=2*(n*100%d)
+    if rem!=d {return cents+yes(rem>d)}
+    if (d==160 || d==320) && n%5!=0 {
+        let top=if d==160 {n/4} else {n/8}
+        let power=40i32
+        let bits=49i32
+        while top<power {power/=2
+            bits+=1}
+        while top>=power*2 {power*=2
+            bits-=1}
+        let part=(top<<(bits%4))%5
+        return cents+yes(part==4 && top*5<=6*power)
+    }
+    cents+cents%2
+}
+
+priv fn practice_decimal(mut buf:[u8],n:i32,d:i32,sign:bool) {
+    if sign {add(mut buf,ch(n<0,b"-",b"+"))}
+    let rounded=practice_round(imax(n,-n),d)
+    num(mut buf,rounded/100)
+    add(mut buf,b".")
+    digit(mut buf,rounded/10%10)
+    digit(mut buf,rounded%10)
+}
+
+priv fn practice_info(mut f:[u16],a:[u8],s:[i32]) {
+    let text=[0u8;64]
+    let left=practice_left(s)
+    gfx_title(mut f,a,b"COUNT INFO",b"Exposed faces / physical undealt cards",gfx_bg())
+    put(mut text,b"RC ")
+    signed(mut text,s[RUNNING])
+    fit_label(mut f,a,8,33,text,23,GOLD,true)
+    if left>0 {
+        put(mut text,b"TC ")
+        practice_decimal(mut text,s[RUNNING]*52,left,true)
+        fit_label(mut f,a,8,62,text,20,WHITE,true)
+    } else {screen_line(mut f,a,62,b"TC unavailable")}
+    put(mut text,b"Left ")
+    practice_decimal(mut text,left,52,false)
+    add(mut text,b" decks")
+    screen_line(mut f,a,92,text)
+    gfx_footer(mut f,a,b"BLUE: BACK")
+}
+
+priv fn practice_stack(mut f:[u16],x:i32,h:i32) {
+    rect(mut f,x,110-h,47,h,rgb(191,185,161))
+    let y=112-h
+    while y<110 {rect(mut f,x,y,47,1,rgb(87,82,67))
+        y+=3}
+    rect(mut f,x-1,107-h,49,4,GOLD)
+}
+
+priv fn practice_question(mut f:[u16],a:[u8],s:[i32]) {
+    let k=s[COUNT_KIND]
+    let text=[0u8;64]
+    let left=s[COUNT_PENDING+1]%512
+    gfx_title(mut f,a,practice_name(k),b"",gfx_bg())
+    if k==1 {
+        screen_line(mut f,a,23,b"Estimate the stack in decks")
+        practice_stack(mut f,10,9)
+        practice_stack(mut f,70,imax(1,(left*9+26)/52))
+        fit_label(mut f,a,10,83,b"1 deck",11,WHITE,false)
+        fit_label(mut f,a,145,53,b"ANSWER",11,MUTED,true)
+        practice_decks(mut text,s[ANSWER])
+        fit_label(mut f,a,157,76,text,24,GOLD,true)
+    } else {
+        if k==2 {
+            put(mut text,b"Your RC / ")
+            practice_decks(mut text,practice_half(left))
+            add(mut text,b" decks")
+            screen_line(mut f,a,28,text)
+        } else {screen_line(mut f,a,28,b"Enter the count you kept")}
+        text[0]=0
+        signed(mut text,s[ANSWER])
+        fit_label(mut f,a,90,55,text,26,GOLD,true)
+        fit_label(mut f,a,8,92,ch(k==2,b"Drop decimals toward zero",b"Both buttons submit once"),11,MUTED,false)
+    }
+    gfx_footer(mut f,a,b"GREY: -   BLUE: +   BOTH: SUBMIT")
+}
+
+priv fn practice_feedback(grade:i32,wager:bool)->[u8] {
+    if grade>=2 {return ch(wager,b"WAGER ASSISTED",b"COUNT ASSISTED")}
+    if grade==1 {return ch(wager,b"WAGER CORRECT",b"COUNT CORRECT")}
+    ch(wager,b"WAGER MISTAKE",b"COUNT MISTAKE")
+}
+
+priv fn practice_count_result(mut f:[u16],a:[u8],s:[i32]) {
+    let history=s[VIEW]==V_COUNT_HISTORY
+    if s[QUESTIONS]==0 {
+        gfx_title(mut f,a,b"COUNT HISTORY",b"",gfx_bg())
+        screen_line(mut f,a,51,b"No count attempts")
+        gfx_footer(mut f,a,b"BLUE: BACK")
+        return
+    }
+    let q=practice_record(s,false,if history {s[PAGE]} else {0})
+    let text=[0u8;64]
+    let rc=s[q]
+    let left=s[q+1]%512
+    let answer=s[q+3]/16-21632
+    let k=s[q+3]/4%4
+    let grade=s[q+3]%4
+    gfx_title(mut f,a,practice_feedback(grade,false),practice_name(k),gfx_bg())
+    put(mut text,b"Your answer ")
+    if k==1 {practice_decks(mut text,answer)}
+    else {signed(mut text,answer)}
+    screen_line(mut f,a,35,text)
+    put(mut text,b"Reference ")
+    if k==1 {practice_decks(mut text,(left+13)/26)}
+    else {signed(mut text,if k==0 {rc} else {rc*2/practice_half(left)})}
+    fit_label(mut f,a,8,58,text,18,GOLD,true)
+    if k==1 {
+        put(mut text,b"Actual ")
+        practice_decimal(mut text,left,52,false)
+        add(mut text,b" decks; tolerance 0.5")
+    } else if k==2 {
+        put(mut text,b"RC ")
+        signed(mut text,rc)
+        add(mut text,b" / ")
+        practice_decks(mut text,practice_half(left))
+        add(mut text,b"; truncate")
+    }
+    if k!=0 {fit_label(mut f,a,8,83,text,11,MUTED,false)}
+    fit_label(mut f,a,8,104,ch(grade>=2,b"Assisted; excluded from accuracy",b"First answer retained"),10,MUTED,false)
+    gfx_footer(mut f,a,ch(history,b"GREY: HISTORY   BLUE: BACK",b"GREY: AGAIN   BLUE: BACK"))
+}
+
+priv fn practice_stats(mut f:[u16],a:[u8],s:[i32],w:bool) {
+    let text=[0u8;64]
+    let page=s[PAGE]
+    if w {selection(mut text,b"WAGER ACCURACY|TC ZERO OR BELOW|TC ONE|TC TWO|TC THREE|TC FOUR PLUS|REFILL CASES",page)}
+    else {selection(mut text,b"COUNT ACCURACY|RUNNING COUNT|DECK ESTIMATE|TRUE COUNT",page)}
+    gfx_title(mut f,a,text,b"",gfx_bg())
+    let row=if w {WAGER_SCORES+4*page.to_u64()} else if page==0 {QUESTIONS} else {COUNT_SCORES+4*(page-1).to_u64()}
+    put(mut text,b"Correct ")
+    pair_num(mut text,s[row+1],b" / ",s[row+1]+s[row+2])
+    fit_label(mut f,a,8,33,text,16,GOLD,true)
+    put(mut text,b"Errors ")
+    num(mut text,s[row+2])
+    fit_label(mut f,a,8,59,text,13+yes(w),WHITE,w)
+    put(mut text,b"Assisted ")
+    num(mut text,s[row+3])
+    fit_label(mut f,a,8,80+yes(w),text,13+yes(w),WHITE,w)
+    fit_label(mut f,a,8,104+yes(w),ch(w,b"Example-policy accuracy; not profit",b"Assisted attempts stay separate"),10,MUTED,w)
+    gfx_footer(mut f,a,ch(w,b"GREY: CATEGORY   BLUE: BACK",b"GREY: SKILL   BLUE: BACK"))
+}
+
+priv fn practice_screen(mut f:[u16],a:[u8],s:[i32]) {
+    let v=s[VIEW]
+    if v==V_COUNT_INFO {practice_info(mut f,a,s)}
+    else if v==V_COUNT_ANSWER {practice_question(mut f,a,s)}
+    else if v==V_COUNT_RESULT || v==V_COUNT_HISTORY {practice_count_result(mut f,a,s)}
+    else if v==V_COUNT_STATS || v==V_WAGER_STATS {practice_stats(mut f,a,s,v==V_WAGER_STATS)}
+    else {practice_wager_screen(mut f,a,s)}
+    if s[TOAST_TILL]!=0 {toast(mut f,a,s)}
+}

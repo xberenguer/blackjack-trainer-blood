@@ -1,0 +1,218 @@
+namespace trainer
+
+// StickS3 framebuffer. All clipping is in logical display coordinates.
+priv fn gfx_min(a: i32, b: i32) -> i32 { if a < b { a } else { b } }
+priv fn gfx_max(a: i32, b: i32) -> i32 { if a > b { a } else { b } }
+
+priv fn rgb(r: i32, g: i32, b: i32) -> u16 {
+    (((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)).to_u16()
+}
+
+priv fn felt(id: i32) -> u16 {
+    if id == 1 { return rgb(11, 0, 107) }
+    if id == 2 { return rgb(0, 107, 11) }
+    if id == 3 { return rgb(107, 11, 0) }
+    if id == 4 { return rgb(66, 20, 112) }
+    0
+}
+
+priv fn fill(mut f: [u16], c: u16) {
+    for i in 0..32400u64 { f[i] = c }
+}
+
+priv fn pixel(mut f: [u16], x: i32, y: i32, c: u16) {
+    if x >= 0 && x < 240 && y >= 0 && y < 135 {
+        f[(y * 240 + x).to_u64()] = c
+    }
+}
+
+priv fn rect(mut f: [u16], x: i32, y: i32, w: i32, h: i32, c: u16) {
+    if w < 1 || h < 1 || x >= 240 || y >= 135 || x <= -w || y <= -h { return }
+    let l = gfx_max(x, 0)
+    let r = gfx_min(gfx_min(x, 0) + w, 240 - gfx_max(x, 0))
+    let first = gfx_max(y, 0)
+    let rows = gfx_min(gfx_min(y, 0) + h, 135 - first)
+    for row in first..first+rows {
+        let base = (row * 240 + l).to_u64()
+        for i in base..base+r.to_u64() { f[i] = c }
+    }
+}
+
+priv fn portrait_rect(mut f: [u16], x: i32, y: i32, w: i32, h: i32, c: u16) {
+    if h <= 0 || y >= 240 || y <= -h { return }
+    let top = gfx_max(y, 0)
+    let height = gfx_min(240 - top, gfx_min(y, 0) + h)
+    rect(mut f, 240 - top - height, x, height, w, c)
+}
+
+priv fn outline(mut f: [u16], x: i32, y: i32, w: i32, h: i32, c: u16, t: i32) {
+    rect(mut f, x, y, w, t, c)
+    rect(mut f, x, y+h-t, w, t, c)
+    rect(mut f, x, y, t, h, c)
+    rect(mut f, x+w-t, y, t, h, c)
+}
+
+priv fn round_rect(mut f: [u16], x: i32, y: i32, w: i32, h: i32, c: u16, edge: u16, t: i32) {
+    rect(mut f, x+2, y, w-4, h, c)
+    rect(mut f, x, y+2, w, h-4, c)
+    rect(mut f, x+2, y, w-4, t, edge)
+    rect(mut f, x+2, y+h-t, w-4, t, edge)
+    rect(mut f, x, y+2, t, h-4, edge)
+    rect(mut f, x+w-t, y+2, t, h-4, edge)
+    pixel(mut f, x+1, y+1, edge)
+    pixel(mut f, x+w-2, y+1, edge)
+    pixel(mut f, x+1, y+h-2, edge)
+    pixel(mut f, x+w-2, y+h-2, edge)
+}
+
+priv fn blend(mut f: [u16], x: i32, y: i32, c: u16, alpha: u8) {
+    if alpha == 0 || x < 0 || x >= 240 || y < 0 || y >= 135 { return }
+    let p = (y*240+x).to_u64()
+    if alpha == 255 { f[p] = c; return }
+    let a = alpha.to_i32()
+    let b = 255-a
+    let src = c.to_i32()
+    let dst = f[p].to_i32()
+    let r = ((src >> 11)*a + (dst >> 11)*b + 127) / 255
+    let g = (((src >> 5)&63)*a + ((dst >> 5)&63)*b + 127) / 255
+    let blue = ((src&31)*a + (dst&31)*b + 127) / 255
+    f[p] = ((r << 11) | (g << 5) | blue).to_u16()
+}
+
+// The user-supplied banks stay read-only and external to this module. Their
+// record offsets are relative to the start of each bank, in little-endian order.
+priv fn gfx_u16(a: [u8], p: u64) -> i32 {
+    a[p].to_i32() + a[p+1].to_i32()*256
+}
+
+priv fn gfx_i16(a: [u8], p: u64) -> i32 {
+    let x = gfx_u16(a, p)
+    if x >= 32768 { x - 65536 } else { x }
+}
+
+priv fn gfx_i32(a: [u8], p: u64) -> i32 {
+    gfx_u16(a, p) + gfx_i16(a, p+2)*65536
+}
+
+priv fn gfx_record(a: [u8], base: u64, idx: i32) -> u64 {
+    if idx < 0 || a.len() < base+8 || gfx_u16(a,base+4) != 1 || idx >= gfx_u16(a,base+6) { return 0 }
+    let p = base+8+4*idx.to_u64()
+    if p+4 > a.len() { return 0 }
+    let offset = gfx_i32(a,p)
+    if offset <= 0 || base+offset.to_u64()+4 > a.len() { return 0 }
+    base+offset.to_u64()
+}
+
+priv fn gfx_header(a: [u8], base: u64, magic: [u8], count: i32) -> bool {
+    if base+8 > a.len() { return false }
+    for i in 0..4u64 { if magic[i] != a[base+i] { return false } }
+    gfx_u16(a, base+4) == 1 && gfx_u16(a, base+6) == count
+}
+
+priv fn validate_banks(a: [u8]) -> bool {
+    if !gfx_header(a,0,b"SFNT",36) || !gfx_header(a,402392,b"SART",141)
+        || !gfx_header(a,1532512,b"SPCM",14) { return false }
+    for i in 0i32..36 {
+        let font = gfx_record(a,0,i)
+        if font == 0 || font+1528 > 402392 { return false }
+        if a[font].to_i32() != 7+i%18 || a[font+1].to_i32() != i/18 { return false }
+        let bytes = gfx_i32(a,font+4)
+        let alpha = font+1528+6*gfx_u16(a,font+2).to_u64()
+        if bytes < 0 || alpha+bytes.to_u64() > 402392 { return false }
+        for j in 0..95u64 {
+            let glyph = font+8+16*j
+            let offset = gfx_i32(a,glyph)
+            let w = gfx_u16(a,glyph+4).to_u64()
+            let h = gfx_u16(a,glyph+6).to_u64()
+            if offset < 0 || offset.to_u64()+w*h > bytes.to_u64() { return false }
+        }
+    }
+    for i in 0i32..141 {
+        let p = gfx_record(a,402392,i)
+        if p == 0 { return false }
+        let n = gfx_u16(a,p).to_u64()*gfx_u16(a,p+2).to_u64()
+        if n == 0 || p+4+3*n > 1532512 { return false }
+    }
+    for i in 0i32..14 {
+        let p = gfx_record(a,1532512,i)
+        if p == 0 || p+8 > a.len() || gfx_i32(a,p) != 22050 { return false }
+        let n = gfx_i32(a,p+4)
+        if n < 1 || p+8+2*n.to_u64() > a.len() { return false }
+    }
+    true
+}
+
+priv fn sprite_w(a: [u8], id: i32) -> i32 {
+    let p = gfx_record(a,402392,id)
+    if p == 0 { 0 } else { gfx_u16(a,p) }
+}
+
+priv fn sprite_h(a: [u8], id: i32) -> i32 {
+    let p = gfx_record(a,402392,id)
+    if p == 0 { 0 } else { gfx_u16(a,p+2) }
+}
+
+priv fn card_back_color(c: u16, back: i32) -> u16 {
+    if back < 1 || back > 4 { return c }
+    let bits = c.to_i32()
+    let r = (bits >> 11)*255/31
+    let g = ((bits >> 5)&63)*255/63
+    let b = (bits&31)*255/31
+    let hi = gfx_max(r,gfx_max(g,b))
+    let lo = gfx_min(r,gfx_min(g,b))
+    let span = hi-lo
+    if span*100 < hi*16 { return c }
+    if back == 1 { return rgb(hi,lo,lo) }
+    if back == 2 { return rgb(lo,lo+span/4,hi) }
+    if back == 3 {
+        let gray = (54*r+183*g+19*b)*3/1024
+        return rgb(gray,gray,gray)
+    }
+    if lo >= 190 { return c }
+    let light = gfx_min(100,gfx_max(0,lo-88))
+    let shade = gfx_max(88-lo,0)/2
+    rgb(185+70*light/100-shade,33+209*light/100-shade/2,189+33*light/100-shade)
+}
+
+priv fn gfx_image(mut f: [u16], a: [u8], x: i32, y: i32, id: i32, w: i32, h: i32, back: i32) {
+    let p = gfx_record(a,402392,id)
+    if p == 0 || x >= 240 || y >= 135 { return }
+    let sw = gfx_u16(a,p)
+    let sh = gfx_u16(a,p+2)
+    let native = w == 0 && h == 0
+    let width = if native { sw } else { w }
+    let height = if native { sh } else { h }
+    if width <= 0 || height <= 0 || x <= -width || y <= -height { return }
+    let alpha = p+4+sw.to_u64()*sh.to_u64()*2
+    if alpha+sw.to_u64()*sh.to_u64() > a.len() { return }
+    let right = gfx_min(width,240-x)
+    let bottom = gfx_min(height,135-y)
+    for j in gfx_max(0,-y)..bottom {
+        let row = (if native { j } else { j*sh/height })*sw
+        for i in gfx_max(0,-x)..right {
+            let k = (row + if native { i } else { i*sw/width }).to_u64()
+            let opacity = a[alpha+k]
+            if opacity != 0 {
+                let color = gfx_u16(a,p+4+2*k).to_u16()
+                let ink = if back > 0 { card_back_color(color,back) } else { color }
+                blend(mut f,x+i,y+j,ink,opacity)
+            }
+        }
+    }
+}
+
+priv fn sprite(mut f: [u16], a: [u8], x: i32, y: i32, id: i32, w: i32, h: i32) {
+    gfx_image(mut f,a,x,y,id,w,h,0)
+}
+
+priv fn card(mut f: [u16], a: [u8], x: i32, y: i32, id: i32, small: bool, back: i32) {
+    if id < 0 {
+        gfx_image(mut f,a,x,y,if small { 105 } else { 104 },0,0,back)
+    } else if id < 52 {
+        gfx_image(mut f,a,x,y,if small { id+52 } else { id },0,0,0)
+    }
+}
+
+priv fn card_back(mut f: [u16], a: [u8], x: i32, y: i32, w: i32, h: i32, back: i32) {
+    if w > 0 && h > 0 { gfx_image(mut f,a,x,y,104,w,h,back) }
+}

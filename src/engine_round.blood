@@ -1,0 +1,188 @@
+namespace trainer
+
+// Pay each ledger once. Insurance, if won, was already credited on the peek.
+priv fn eng_finish(mut s: [i32]) {
+    let owners = s[23] + 1
+    for owner in 0i32..owners {
+        let p = eng_header(owner)
+        let bank = eng_bank(owner)
+        let stake = eng_stake(owner)
+        let count = s[p]
+        for i in 0i32..count {
+            let h = eng_hand(4*owner+i)
+            s[bank] += s[h+4]
+            s[stake+1] += s[h+4]
+            eng_release(mut s,h)
+        }
+        s[stake+2] = s[stake+1] - s[stake]
+        s[stake+3] += 1
+    }
+    eng_release(mut s,256)
+    s[0] = 5
+    if s[8] > 0 {
+        s[10] += 1
+        s[40] = 12
+    } else if s[8] < 0 {
+        s[11] += 1
+        s[40] = 13
+    } else {
+        s[12] += 1
+        s[40] = 14
+    }
+}
+
+// Visit seats from dealer-left. Reveal the hole card only if at least one
+// hand needs the dealer total. Naturals, busts and surrender are resolved.
+priv fn eng_turn(mut s: [i32]) {
+    let places = s[23]+1
+    let pending = false
+    for place in 0i32..places {
+        let owner = eng_owner(s,place)
+        let p = eng_header(owner)
+        let count = s[p]
+        for i in 0i32..count {
+            let h = eng_hand(4*owner+i)
+            if s[h+7] == 0 {
+                s[25] = place
+                if owner == 0 {
+                    s[16] = i
+                    s[0] = 3
+                    s[40] = 9
+                } else {
+                    s[0] = 7
+                    s[40] = 17
+                }
+                return
+            }
+            if s[h+9] == 0 { pending = true }
+        }
+    }
+    if pending {
+        eng_reveal(mut s)
+        s[0] = 4
+        s[40] = 11
+    } else { eng_finish(mut s) }
+}
+
+priv fn eng_peek(mut s: [i32]) {
+    let blackjack = s[266] == 1
+    if s[20] == 0 {
+        if s[21] == 1 && blackjack {
+            s[1] += 3*s[5]
+            s[7] += 3*s[5]
+        }
+        s[20] = 1
+    }
+    let owners = s[23]+1
+    if blackjack { eng_reveal(mut s) }
+    for owner in 0i32..owners {
+        let h = eng_hand(4*owner)
+        let natural = s[h+10] == 1
+        if blackjack {
+            s[h+7] = 1
+            s[h+9] = if natural { 3 } else { 2 }
+            if natural { s[h+4] = s[h+3] }
+        } else if natural {
+            s[h+7] = 1
+            s[h+9] = 4
+            s[h+4] = s[h+3] * (s[35]+s[36]) / s[36]
+            eng_release(mut s,h)
+        }
+    }
+    if blackjack {
+        eng_finish(mut s)
+        s[40] = 6
+    } else if owners == 1 && s[322] == 1 {
+        eng_finish(mut s)
+        s[40] = if s[35] == 6 { 7 } else { 8 }
+    } else { eng_turn(mut s) }
+}
+
+priv fn eng_deal(mut s: [i32]) -> bool {
+    if (s[0] != 1 && s[0] != 5) || eng_needs_shuffle(s)
+        || !eng_valid(s[30],s[31],s[37],s[38],s[39])
+        || s[1] < s[4] || s[4] < s[37] || s[4] > s[38] || s[4]%500 != 0 { return false }
+    let extra = s[23]
+    if (s[31] == 1 || (extra == 0 && s[39] <= 75)) && s[28]-s[27] < eng_reserve(s[31]) {
+        return false
+    }
+    eng_clear_hands(mut s,extra)
+    s[5] = 0
+    s[7] = 0
+    s[8] = 0
+    s[20] = 0
+    s[21] = 0
+    s[267] = 1
+    let places = extra+1
+    for owner in 0i32..places {
+        let p = eng_header(owner)
+        let bank = eng_bank(owner)
+        let stake = eng_stake(owner)
+        let h = eng_hand(4*owner)
+        let wager = if owner == 0 { s[4] } else { s[37] }
+        if owner > 0 && s[bank] < s[37] {
+            s[bank] += 100000
+            s[bank+1] += 100000
+        }
+        s[p] = 1
+        s[h+3] = wager
+        s[h+11] = 1
+        s[stake] = wager
+        s[bank] -= wager
+    }
+    for pass in 0i32..2 {
+        for place in 0i32..places {
+            let owner = eng_owner(s,place)
+            if !eng_draw(mut s,eng_hand(4*owner)) { return false }
+        }
+        if !eng_draw(mut s,256) { return false }
+    }
+    if eng_value(s[268]) == 11 {
+        s[0] = 2
+        s[40] = 5
+    } else { eng_peek(mut s) }
+    true
+}
+
+priv fn eng_insure(mut s: [i32], yes: bool) -> bool {
+    if s[0] != 2 { return false }
+    if yes {
+        let cost = s[315]/2
+        if s[1] < cost { return false }
+        s[21] = 1
+        s[5] = cost
+        s[1] -= cost
+        s[6] += cost
+    }
+    eng_peek(mut s)
+    true
+}
+
+// Each call either draws one exposed dealer card or settles the table.
+priv fn eng_dealer(mut s: [i32]) -> bool {
+    if s[0] != 4 { return false }
+    let dealer = s[257]
+    if dealer < 17 || (dealer == 17 && s[258] == 1 && s[32] == 1) {
+        return eng_draw(mut s,256)
+    }
+    let owners = s[23]+1
+    for owner in 0i32..owners {
+        let count = s[eng_header(owner)]
+        for i in 0i32..count {
+            let h = eng_hand(4*owner+i)
+            if s[h+9] == 0 {
+                let player = s[h+1]
+                if player > 21 { s[h+9] = 5 }
+                else if dealer > 21 || player > dealer {
+                    s[h+9] = 1
+                    s[h+4] = 2*s[h+3]
+                } else if player == dealer {
+                    s[h+9] = 3
+                    s[h+4] = s[h+3]
+                } else { s[h+9] = 2 }
+            }
+        }
+    }
+    eng_finish(mut s)
+    true
+}

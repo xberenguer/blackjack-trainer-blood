@@ -1,0 +1,143 @@
+namespace trainer
+
+// The strategy sheet selects rules separately from the active game.
+// Hard totals, soft totals and pairs are categories 0, 1 and 2 respectively.
+@derive(Copy)
+priv struct ChartRules {
+    decks: i32, h17: bool, das: bool, ls: bool, numerator: i32, denominator: i32
+}
+
+priv fn chart_live_rules(s: [i32]) -> ChartRules {
+    ChartRules { decks: s[31], h17: s[32] != 0, das: s[33] != 0, ls: s[34] != 0,
+                 numerator: s[35], denominator: s[36] }
+}
+
+priv fn chart_preset(page: i32) -> ChartRules {
+    let i = (page % 15)/3
+    ChartRules { decks: deck(page%3), h17: i!=1, das: i!=3, ls: i!=2,
+                 numerator: if i==4 {6} else {3}, denominator: if i==4 {5} else {2} }
+}
+
+priv fn chart_context(mut buf: [u8], r: ChartRules, portrait: bool) {
+    num(mut buf,r.decks)
+    if r.h17 { add(mut buf,b"D H17 ") } else { add(mut buf,b"D S17 ") }
+    if r.das { add(mut buf,b"DAS ") }
+    else if portrait { add(mut buf,b"nDAS ") }
+    else { add(mut buf,b"NO DAS ") }
+    if r.ls { add(mut buf,b"LS ") }
+    else if portrait { add(mut buf,b"nLS ") }
+    else { add(mut buf,b"NO LS ") }
+    pair_num(mut buf,r.numerator,b":",r.denominator)
+    if portrait { add(mut buf,b"  HOLD B:ZOOM") }
+}
+
+// Derive the indicated play and its fallback from the same engine that
+// evaluates hands. A hard or soft row never assumes a split is available.
+priv fn chart_cell(r: ChartRules, category: i32, row: i32, up: i32) -> i32 {
+    let pair = if category == 2 { row } else if category == 1 && row == 12 { 11 } else { 0 }
+    let soft = category == 1 || pair == 11
+    let total = if category != 2 { row } else if pair == 11 { 12 } else { row*2 }
+    let legal = 7 + 8*yes(category == 2) + 16*yes(r.ls)
+    let play = eng_chart(total,soft,pair,up,legal,r.decks==1,r.das,r.h17)
+    if play == 3 { return 4 }
+    if play == 2 || play == 4 {
+        let mask = legal - (1i32 << play)
+        let fallback = eng_chart(total,soft,pair,up,mask,r.decks==1,r.das,r.h17)
+        if play == 2 { return if fallback == 1 { 3 } else { 2 } }
+        return if fallback == 1 { 6 } else if fallback == 3 { 7 } else { 5 }
+    }
+    play
+}
+
+priv fn chart_code(cell: i32) -> [u8] {
+    match cell {
+        0=>b"H", 1=>b"S", 2=>b"Dh", 3=>b"Ds", 4=>b"P", 5=>b"Rh", 6=>b"Rs", _=>b"Rp"
+    }
+}
+
+priv fn chart_color(cell: i32) -> u16 {
+    if cell == 0 { return rgb(107,193,151) }
+    if cell == 1 { return rgb(205,89,83) }
+    if cell == 2 || cell == 3 { return rgb(221,192,110) }
+    if cell == 4 { return rgb(103,151,215) }
+    rgb(190,141,200)
+}
+
+priv fn chart_up(up: i32) -> [u8] {
+    match up {
+        2=>b"2", 3=>b"3", 4=>b"4", 5=>b"5", 6=>b"6", 7=>b"7", 8=>b"8", 9=>b"9",
+        10=>b"10", _=>b"A"
+    }
+}
+
+priv fn chart_topic(category: i32) -> [u8] {
+    match category { 0=>b"HARD TOTALS", 1=>b"SOFT TOTALS", 2=>b"PAIRS", _=>b"CHART KEY" }
+}
+
+priv fn chart_name(mut text: [u8], category: i32, first: i32, last: i32) {
+    if category == 2 {
+        if first == 11 { add(mut text,b"A,A") }
+        else { pair_num(mut text,first,b",",first) }
+    } else if category == 1 {
+        if first == 12 { add(mut text,b"A,A*") }
+        else {
+            add(mut text,b"A,")
+            num(mut text,first-11)
+            if last != first { add(mut text,b"-"); num(mut text,last-11) }
+        }
+    } else {
+        num(mut text,first)
+        if last != first {
+            if last == 20 && first >= 17 { add(mut text,b"+") }
+            else { add(mut text,b"-"); num(mut text,last) }
+        }
+    }
+}
+
+priv fn chart_legend(page: i32, row: i32, das: bool) -> [u8] {
+    if page == 0 {
+        return match row {
+            0=>b"H = Hit: take another card",
+            1=>b"S = Stand: take no more cards",
+            2=>b"Dh = Double; otherwise Hit",
+            3=>b"Ds = Double; otherwise Stand",
+            4=>b"Double takes exactly one card",
+            _=>b"Need chips for the extra wager"
+        }
+    }
+    if page == 1 {
+        return match row {
+            0=>b"P = Split this same-value pair",
+            1=>b"Pairs first; if blocked, use total",
+            2=>b"A,A*: soft 12 if split is blocked",
+            3=>b"Max four hands; no resplit aces",
+            4=>b"Split aces: one card, no double",
+            _=>if das { b"DAS allows double on other splits" } else { b"No DAS: no doubling after splits" }
+        }
+    }
+    match row {
+        0=>b"Rh = Surrender; otherwise Hit",
+        1=>b"Rs = Surrender; otherwise Stand",
+        2=>b"Rp = Surrender, else Split, else Hit",
+        3=>b"Rp: the H17 eights versus ace cell",
+        4=>b"Surrender loses half, after peek",
+        _=>b"Basic strategy: decline insurance"
+    }
+}
+
+priv fn chart_fit(a: [u8], msg: [u8], size: i32, bold: bool, w: i32, h: i32, minimum: i32) -> i32 {
+    let pt = size
+    while pt > minimum && (tw(a,msg,pt,bold) > w || th(a,msg,pt,bold) > h) { pt -= 1 }
+    pt
+}
+
+priv fn draw_chart(mut f: [u16], a: [u8], s: [i32]) {
+    let page = s[PAGE]
+    if s[VIEW] == V_FULL_STRATEGY_CHART {
+        let r = chart_preset(page)
+        if page < 15 { chart_full(mut f,a,r) }
+        else { chart_zoom(mut f,a,r,(page/15-1)%9) }
+    } else if s[VIEW] == V_COUNT_REFERENCE { chart_count(mut f,a,page%15) }
+    else if s[VIEW] == V_CHART_GUIDE { chart_lesson(mut f,a,chart_live_rules(s),page%8) }
+    else if s[VIEW] == V_BASIC_REFERENCE { chart_basic(mut f,a,chart_live_rules(s),page%11) }
+}

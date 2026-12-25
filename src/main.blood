@@ -1,0 +1,306 @@
+namespace trainer
+
+// The Stick and the host test runner use these same five entry points.
+@export("bj_colors")
+pub fn colors(word:u32)->i32 {
+    if word<5296 {return -1}
+    let b=word%6000
+    if b<4500 {return 16}
+    if b<4920 {return 3}
+    if b<5340 {return 7}
+    if b<5760 {return 10}
+    if b>=5976 {return 24}
+    let other=[0i32,1,2,5,6,8,11,12,13,15,17,18]
+    other[((b-5760)/18).to_u64()]
+}
+@export("bj_boot")
+pub fn boot(mut s:[i32],lo:i32,hi:i32,pair:i32)->i32 {
+    if s.len()!=21504 || pair<0 || pair>24 {return -1}
+    for k in 0u64..21504 {s[k]=0}
+    if !eng_boot(mut s,lo,hi) {return -2}
+    s[BOOT_LO]=lo
+    s[SESSION_ID]=1
+    session_reset(mut s)
+    s[BOOT_HI]=hi
+    s[BACKGROUND]=pair/5
+    s[BACK]=pair%5
+    s[OPENING]=1
+    s[NEXT_VOLUME]=100
+    s[POLICY]=1
+    s[GUIDE_COUNT]=2
+    s[VOLUME]=20
+    s[MASTER]=1
+    s[MASK]=7
+    s[BRIGHT]=255
+    s[FAST]=1
+    s[DECKS]=6
+    s[DRILL_TARGET]=31
+    s[MINIMUM]=500
+    s[MAXIMUM]=50000
+    s[DEPTH]=75
+    new_cut(mut s)
+    1
+}
+priv fn busy(s:[i32])->bool {
+    s[REVEAL]!=0 || s[REVEAL_LENGTH]!=0 || s[0]==4 || s[0]==7
+}
+priv fn sound(mut s:[i32],cue:i32,force:bool) {
+    let group=match cue {0 | 1 | 4 | 11=>1i32,2 | 3 | 9=>2,_=>4}
+    if s[MASTER]==0 || s[VOLUME]==0 || (!force && (s[MASK]&group)==0) {return}
+    let n=s[AUDIO_N]
+    if n<16 {
+        if force {s[AUDITIONS]=s[AUDITIONS] | (1i32<<n)}
+        s[CUES+n.to_u64()]=cue
+        s[AUDIO_N]=n+1
+    }
+}
+priv fn cycle(mut s:[i32]) {
+    s[MODE]=(s[MODE]+1)%4
+    if s[MODE]==1 && (s[0]==2 || s[0]==3 || s[ROUND_COUNT]>0) {s[TEST_ROUND]=1}
+    if s[VIEW]==V_COACH_CHECK || s[VIEW]==V_ROUND_REVIEW {go(mut s,V_TABLE,0)}
+    s[TOAST_TILL]=s[NOW]+1000
+    sound(mut s,1,false)
+}
+priv fn is_chart(v:i32)->bool {
+    v==V_CHART_GUIDE || v==V_FULL_STRATEGY_CHART || v==V_COUNT_REFERENCE || v==V_BASIC_REFERENCE
+}
+priv fn chart_event(mut s:[i32],event:i32) {
+    let p=s[PAGE]
+    let v=s[VIEW]
+    let g=event==TAP_G
+    let d=if g {-1i32} else {1i32}
+    if v==V_CHART_GUIDE {
+        if g {s[PAGE]=(p+1)%8}
+        else {let which=chart_id(s)
+            go(mut s,V_FULL_STRATEGY_CHART,0)
+            s[PAGE]=which}
+    } else if v==V_FULL_STRATEGY_CHART && event==HOLD_B {
+        s[PAGE]=if p>=15 {p%15} else {p+15}
+    } else if v==V_COUNT_REFERENCE {
+        let start=imin(6,p/3*3)
+        let length=if p<6 {3i32} else {9i32}
+        s[PAGE]=start+(p-start+length+d)%length
+    } else if v==V_BASIC_REFERENCE {s[PAGE]=(p+11+d)%11}
+    else if p>=15 {s[PAGE]=p%15+15*(1+(p/15+8+d)%9)}
+    else {s[PAGE]=(p+15+d)%15}
+}
+priv fn practice_view(v:i32)->bool {
+    (v>=V_COUNT_ANSWER && v<=V_COUNT_INFO) || (v>=V_WAGER_ANSWER && v<=V_WAGER_POLICY)
+}
+priv fn study_view(v:i32)->bool {
+    v==V_LONG_RUN_EV || v==V_LONG_RUN_EV_SETUP || v==V_LONG_RUN_EV_DETAILS
+}
+priv fn dispatch(mut s:[i32],ev:i32) {
+    let v=s[VIEW]
+    let i=s[SELECTED]
+    let grey=ev==TAP_G
+    if ev==HOLD_G {
+        if practice_back(mut s) {return}
+        drill_cancel(mut s)
+        if v==V_CUT && s[OPENING]==1 {
+            s[VOLUME]=s[NEXT_VOLUME]
+            s[NEXT_VOLUME]=if s[VOLUME]==100 {10} else {100}
+            s[VOLUME_TILL]=s[NOW]+1200
+            sound(mut s,1,true)
+        } else {
+            let target=if home_view(v) {V_MENU} else {s[RETURN_TO]}
+            go(mut s,target,0)
+            sound(mut s,1,false)
+        }
+        return
+    }
+    if study_view(v) {study_event(mut s,ev)
+        return}
+    if ev==HOLD_B && v==V_CUT && s[OPENING]==1 {
+        let index=if s[31]==1 {0i32} else if s[31]==6 {1i32} else {2i32}
+        go(mut s,V_OPENING_DECKS,index)
+        sound(mut s,1,false)
+        return
+    }
+    if ev==CHORD {
+        if practice_view(v) {practice_event(mut s,ev)}
+        return
+    }
+    if ev==HOLD_B && v!=V_FULL_STRATEGY_CHART && v!=V_CHART_GUIDE &&
+        v!=V_AUDIO_VOLUME && v!=V_CARD_BACK_PREVIEW {
+        if v!=V_OPENING_DECKS {cycle(mut s)}
+        return
+    }
+    if options(mut s,ev) {return}
+    if !(v==V_SOUND_TESTS && i<3 && ev==TAP_B) {sound(mut s,0,false)}
+    if is_chart(v) {chart_event(mut s,ev)
+        return}
+    let n=list_count(s)
+    if n>0 {
+        if grey {s[SELECTED]=(i+1)%n} else {list_action(mut s)}
+    } else if v==V_CUT {
+        if grey {s[CUT_INDEX]=(s[CUT_INDEX]+1)%17}
+        else {
+            let at=eng_cut_position(s,s[CUT_INDEX])
+            if eng_cut(mut s,at) {go(mut s,V_BURN,0)
+                sound(mut s,9,false)}
+        }
+    } else if v==V_OPENING_DECKS {
+        if grey {s[SELECTED]=(i+1)%3} else {select_decks(mut s)}
+    } else if v==V_BURN {
+        if !grey {go(mut s,V_TABLE,0)
+            deal(mut s)}
+    } else if v==V_TABLE {
+        if busy(s) {return}
+        if s[0]==0 {go(mut s,V_CUT,0)}
+        else if s[0]==2 {
+            if grey {s[SELECTED]=1-i} else {choose(mut s,5+i)}
+        } else if s[0]==3 {choose(mut s,yes(!grey))}
+        else if !grey {deal(mut s)}
+        else if s[0]==5 && s[15]>1 {s[HAND_INDEX]=(s[HAND_INDEX]+1)%s[15]}
+        else {go(mut s,V_WAGER,0)}
+    } else if v==V_COACH_CHECK {
+        if grey {s[SELECTED]=1-i}
+        else {
+            let act=if i==1 {s[BEST]} else {s[PENDING]}
+            go(mut s,V_TABLE,0)
+            perform(mut s,act)
+        }
+    } else if v==V_ROUND_REVIEW {
+        if grey {s[PAGE]=(s[PAGE]+1)%(s[ROUND_COUNT]+1)}
+        else {go(mut s,V_TABLE,0)}
+    } else if v==V_NOTICE {
+        if !grey {
+            let back=s[NOTICE_BACK]
+            let idx=s[NOTICE_FOCUS]
+            go(mut s,back,idx)
+        }
+    } else if v==V_RESET_STATS_CONFIRM || v==V_NEW_SESSION_CONFIRM {
+        if grey {s[SELECTED]=1-i}
+        else if v==V_NEW_SESSION_CONFIRM {
+            if i==0 {go(mut s,V_SESSION_MENU,3)}
+            else if eng_reset(mut s) {
+                practice_session(mut s)
+                drill_cancel(mut s)
+                s[ROUNDS]=0
+                s[SESSION_ID]+=1
+                s[STAKED]=0
+                session_reset(mut s)
+                s[ROUND_COUNT]=0
+                s[REVIEW_DUE]=0
+                s[RECOVERED]=0
+                new_cut(mut s)
+            }
+        } else {
+            if i==1 {reset_training(mut s)}
+            go(mut s,V_PROGRESS_MENU,4)
+        }
+    } else if practice_view(v) {practice_event(mut s,ev)}
+    else if v>=V_DEVIATION_TARGET && v<=V_DEVIATION_POLICY {drill_event(mut s,ev)}
+    else if v>=V_ANALYSIS_SUMMARY && v<=V_ANALYSIS_ASSUMPTIONS {session_event(mut s,grey)}
+    else {info_event(mut s,grey)}
+}
+@export("bj_step")
+pub fn step(mut s:[i32],event:i32,stamp:i32)->i32 {
+    if s.len()!=21504 {return -1}
+    // The board calls step continuously with a wrapping millisecond clock.
+    // Keep active deadlines and elapsed intervals together across each wrap.
+    // A ten-second margin leaves room to represent a recent past and zero
+    // remains the sentinel for timers that are off.
+    let ms=(stamp&1073741823)+10000
+    if ms<s[NOW] {
+        let timers=[NOW,REVEAL_AT,CLOCK,REVIEW_DUE,TOAST_TILL,VOLUME_TILL,ST_REFRESH]
+        for i in 0u64..7 {
+            let k=timers[i]
+            if s[k]!=0 {s[k]=imax(1,s[k]-1073741824)}
+        }
+    }
+    if event== -1 {
+        let latency=imax(0,ms-s[NOW])
+        if s[TOAST_TILL]!=0 {s[TOAST_TILL]+=latency}
+        s[NOW]=ms
+        if s[REVEAL]!=0 || s[REVEAL_LENGTH]!=0 {s[REVEAL_AT]=ms}
+        if s[VIEW]==V_TABLE && (s[0]==4 || s[0]==7) {s[CLOCK]=ms}
+        if s[VIEW]==V_TABLE && s[0]==5 && s[REVIEW_DUE]!=0 {s[REVIEW_DUE]=ms+900}
+        return 0
+    }
+    s[AUDIO_N]=0
+    s[AUDITIONS]=0
+    s[NOW]=ms
+    let changed=tick(mut s)
+    if study_view(s[VIEW]) && study_tick(mut s) {changed=true}
+    if event!=0 {dispatch(mut s,event)}
+    if s[VIEW]==V_TABLE && !busy(s) && (s[0]==2 || s[0]==3) {
+        let shown=if s[MODE]==3 {s[GUIDE_COUNT]} else {s[COUNT]}
+        if shown!=0 || (s[MODE]==3 && s[TOAST_TILL]==0) {s[SHOWN_HELP]=1}
+        if shown!=0 {s[AID]=s[AID] | (if shown==1 {1i32} else {7i32})}
+    }
+    yes(changed || event!=0)
+}
+@export("bj_draw")
+pub fn draw(mut s:[i32],mut f:[u16],a:[u8])->i32 {
+    if s.len()!=21504 || f.len()!=32400 || a.len()!=2547997 {return -1}
+    let v=s[VIEW]
+    let bg=felt(s[BACKGROUND])
+    if v==V_CUT {
+        gfx_cut(mut f,a,s[31],s[CUT_INDEX],s[OPENING]==1,s[BACKGROUND],s[BACK])
+        if s[VOLUME_TILL]!=0 {label(mut f,a,232,4,volume_text(s),12,GOLD,true,2)}
+    } else if v==V_OPENING_DECKS {
+        gfx_title(mut f,a,b"DECKS",b"",bg)
+        let msg=[0u8;8]
+        num(mut msg,deck(s[SELECTED]))
+        label(mut f,a,120,51,msg,24,WHITE,true,1)
+        gfx_footer(mut f,a,b"GREY: CHANGE  BLUE: SET")
+    } else if v==V_BURN {
+        gfx_title(mut f,a,b"SHOE IS READY",b"",bg)
+        screen_line(mut f,a,39,b"Dealer burns one unseen card")
+        screen_line(mut f,a,65,b"Your cut is in place")
+        gfx_footer(mut f,a,b"BLUE: DEAL   HOLD GREY: MENU")
+    } else if v==V_TABLE {draw_table(mut f,a,s)}
+    else if v==V_CARD_BACK_PREVIEW {colors_page(mut f,a,s)}
+    else if v==V_AUDIO_VOLUME || v==V_BRIGHTNESS {slider(mut f,a,s)}
+    else if is_chart(v) {draw_chart(mut f,a,s)}
+    else if study_view(v) {study_screen(mut f,a,mut s)}
+    else if list_count(s)>0 {draw_list(mut f,a,s)}
+    else if practice_view(v) {practice_screen(mut f,a,s)}
+    else if v>=V_DEVIATION_TARGET && v<=V_DEVIATION_POLICY {drill_screen(mut f,a,s)}
+    else if v>=V_ANALYSIS_SUMMARY && v<=V_ANALYSIS_ASSUMPTIONS {session_screen(mut f,a,s)}
+    else {draw_info(mut f,a,s)}
+    if s[TOAST_TILL]!=0 && (v==V_TABLE || v==V_CUT || v==V_BURN || v==V_COACH_CHECK || v==V_ROUND_REVIEW || v==V_WAGER || v==V_RULES || v==V_NOTICE || v==V_CARDS || v==V_HINT || v==V_CONTROLS || v==V_TRAINING_STATS || v==V_TRAINING_REVIEW || v==V_PROFILE || v==V_ACTION_EV || v==V_EV_REVIEW || v==V_BANKROLL) {toast(mut f,a,s)}
+    1
+}
+pub fn main() {
+    let s=[0i32;21504]
+    let f=[0u16;32400]
+    let a=[0u8;16]
+    assert boot(mut s,109,0,colors(6001))==1
+    assert step(mut s,0,0)==0
+    assert focus(s)==0
+    assert draw(mut s,mut f,a)== -1
+}
+test "bucket frequencies" {
+    let freq=[0i32;25]
+    assert colors(5295)== -1
+    for word in 6000u32..12000 {
+        let i=colors(word).to_u64()
+        freq[i]+=1
+    }
+    for i in 0u64..25 {
+        let n=if i==16 {4500i32} else if i==3 || i==7 || i==10 {420i32}
+            else if i==24 {24i32} else if i%5==4 || i/5==4 {0i32} else {18i32}
+        assert freq[i]==n
+    }
+}
+priv fn volume_text(s:[i32])->[u8] {if s[VOLUME]==100 {b"100%"} else {b"10%"}}
+
+test "the UI clock survives signed and unsigned millisecond rollover" {
+    let s=[0i32;21504]
+    assert boot(mut s,109,0,7)==1
+    for mark in [1073741810i32,2147483634,-1073741838,-14] {
+        assert step(mut s,0,mark)>=0
+        s[TOAST_TILL]=s[NOW]+1000
+        s[VOLUME_TILL]=s[NOW]+1200
+        s[REVEAL_AT]=s[NOW]
+        let next=if mark==2147483634 {-2147483640i32} else {mark+22}
+        assert step(mut s,0,next)>=0
+        assert s[TOAST_TILL]==s[NOW]+978 && s[VOLUME_TILL]==s[NOW]+1178
+        assert s[NOW]-s[REVEAL_AT]==22
+        assert step(mut s,0,next+1201)==1
+        assert s[VOLUME_TILL]==0 && s[TOAST_TILL]==0
+    }
+}

@@ -1,0 +1,59 @@
+namespace trainer
+
+test "settlement records are unique, checked against the ledger and independent of training" {
+    let s=[0i32;21504]
+    assert boot(mut s,109,0,7)==1
+    s[0]=5
+    s[4215]=500
+    s[6]=500
+    for round in 1i32..131 {
+        s[9]=round
+        s[7]=if round%2==1 {1000} else {0}
+        s[1]+=s[7]-s[6]
+        session_record(mut s)
+        session_record(mut s)
+    }
+    assert s[5424]==130 && s[5425]==65 && s[5426]==65
+    assert s[5428]==0 && s[5432]==500 && session_real(s,5433)==500.0
+    assert session_staked(s)==65000.0 && s[5436]==1
+    assert session_sd(s)>501.0 && session_sd(s)<502.0
+    assert s[session_round(s,127)]==3 && s[session_round(s,0)]==130
+    session_wager(mut s,5,2)
+    reset_training(mut s)
+    assert s[5424]==130 && s[5480]==1 && s[5507]==1
+    s[9]=131
+    session_record(mut s)
+    assert s[5438]==1 && s[5424]==130
+    session_reset(mut s)
+    assert s[5480]==0 && s[5424]==0 && s[5438]==0
+}
+
+test "Basic insurance model difference and Hi-Lo decisions stay separate" {
+    let s=[0i32;21504]
+    assert boot(mut s,109,0,7)==1
+    let at=eng_cut_position(s,s[CUT_INDEX])
+    assert eng_cut(mut s,at) && eng_deal(mut s)
+    assert s[0]==2
+    let k=LOGBOOK
+    s[k+6]=6
+    s[k+7]=5
+    s[k+15]=500
+    s[k+16]=3
+    s[k+22]=1
+    s[k+24]=3
+    session_decision(mut s,k)
+    let p=session_first(s,0)
+    assert s[p+14]==19 && s[5448]==1 && s[5478]==1
+    s[k+12]=1
+    s[k+14]=6
+    s[k+8]=1
+    session_decision(mut s,k)
+    assert s[5446]==1 && s[5453]==0 && s[5479]==1
+    go(mut s,V_ANALYSIS_DECISIONS,0)
+    session_enter(mut s)
+    assert s[SHOWN_HELP]==1 && s[AID]==7
+    session_event(mut s,true)
+    assert s[PAGE]==1
+    session_event(mut s,false)
+    assert s[VIEW]==V_ANALYSIS_MENU && s[SELECTED]==5
+}

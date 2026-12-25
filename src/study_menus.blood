@@ -1,0 +1,74 @@
+namespace trainer
+
+// Fixed, ordered menus from the supplied v0.12.24 simulation controller.
+priv const SM_SUGGESTED:i32=0
+priv const SM_ACTIONS:i32=1
+priv const SM_LEARN:i32=2
+priv const SM_COMPARE:i32=3
+priv const SM_EXPLORE:i32=4
+priv const SM_RUN:i32=5
+priv const SM_REPLACERUN:i32=6
+priv const SM_INPUTS:i32=7
+priv const SM_SESSION:i32=8
+priv const SM_BETTING:i32=9
+priv const SM_TABLE:i32=10
+priv const SM_SAMPLING:i32=11
+priv const SM_RECORDED:i32=12
+priv const SM_BALANCE:i32=13
+priv fn st_names(menu:i32)->[u8] {
+    match menu {
+        SM_SUGGESTED=>b"100 rounds / $1,000|1,000 rounds / $1,000|10,000 rounds / $1,000|Compare $1k / $10k|Edit your simulation|Useful info|All setups|Back",
+        SM_ACTIONS=>b"Understand results|Compare & simulate|Explore graph|Back to graph",
+        SM_LEARN=>b"Bankroll & risk|Results|Why the lines move|Read the graph|Setup & samples|Model limits|Back to graph",
+        SM_COMPARE=>b"Basic, fixed bet|Hi-Lo, fixed bet|Hi-Lo, counted bets|Bankroll $1k vs $10k|Table & length|Your simulation|Current run|Back to graph",
+        SM_EXPLORE=>b"Inspect graph|Zoom in|Zoom out|Reset graph|Go to round|Scale & bands|More points here (replay)|Round details|Browse graphs|Back to graph",
+        SM_RUN=>b"Pause / resume|Stop and keep results|Update results now|View graph|Edit next simulation|Back",
+        SM_REPLACERUN=>b"Keep current run|Open study and stop run",
+        SM_INPUTS=>b"Run simulation|Session|Betting|Table|Sampling|Back",
+        SM_SESSION=>b"Rounds|Starting balance|Back",
+        SM_BETTING=>b"Play and bet plan|Base unit|Table minimum|Table maximum|TC 0 or lower|TC +1|TC +2|TC +3|TC +4 or higher|Bet increment|Back",
+        SM_TABLE=>b"Decks|Rules preset|Cut marker|Back",
+        SM_SAMPLING=>b"Sessions|Seed|Back",
+        SM_RECORDED=>b"Round limit|Decks|Base unit|Rules preset|Show this plan|Use setup for your run|Back",
+        SM_BALANCE=>b"Fit all outcomes|Focus average / median|Outcome bands|Lower balance|Upper balance|Apply balance range|Keep scale across plans|Back",
+        _=>b""
+    }
+}
+priv fn st_title(menu:i32)->[u8] {
+    match menu {
+        SM_SUGGESTED=>b"SUGGESTED SETUPS",
+        SM_ACTIONS=>b"EXPECTED RESULTS",
+        SM_LEARN=>b"RESULTS & GUIDE",
+        SM_COMPARE=>b"COMPARE RESULTS",
+        SM_EXPLORE=>b"EXPLORE GRAPH",
+        SM_RUN=>b"YOUR RUN",
+        SM_REPLACERUN=>b"STOP CURRENT RUN?",
+        SM_INPUTS=>b"YOUR SIMULATION",
+        SM_SESSION=>b"SESSION LENGTH & MONEY",
+        SM_BETTING=>b"BETTING",
+        SM_TABLE=>b"TABLE RULES",
+        SM_SAMPLING=>b"SIMULATION REPEATS",
+        SM_RECORDED=>b"COMPARISON SETUP",
+        SM_BALANCE=>b"SCALE & BANDS",
+        _=>b""
+    }
+}
+priv fn st_hint(menu:i32)->[u8] {
+    match menu {
+        SM_SUGGESTED=>b"Choose an example or edit a setup",
+        SM_ACTIONS=>b"Choose what you want to learn or try",
+        SM_LEARN=>b"About the results currently displayed",
+        SM_COMPARE=>b"Compare play, bets or starting money",
+        SM_EXPLORE=>b"Move through rounds; inspect balances",
+        SM_RUN=>b"Controls for the current custom run",
+        SM_REPLACERUN=>b"Choose whether to replace the run",
+        SM_INPUTS=>b"Draft only; Run creates new results",
+        SM_SESSION=>b"Length and money for each session",
+        SM_BETTING=>b"TC = true count; x = base units",
+        SM_TABLE=>b"Rules for your next simulation",
+        SM_SAMPLING=>b"More repeats reduce sampling noise",
+        SM_RECORDED=>b"Applies to all three comparison plans",
+        SM_BALANCE=>b"Change the view, not the simulation",
+        _=>b""
+    }
+}

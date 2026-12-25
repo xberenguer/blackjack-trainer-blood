@@ -1,0 +1,192 @@
+namespace trainer
+
+priv fn gfx_bg() -> u16 { rgb(7,5,30) }
+priv fn gfx_panel() -> u16 { rgb(24,19,59) }
+priv fn gfx_select() -> u16 { rgb(44,38,83) }
+priv fn gfx_line() -> u16 { rgb(61,49,98) }
+priv fn gfx_gold() -> u16 { rgb(255,255,0) }
+priv fn gfx_white() -> u16 { rgb(255,255,255) }
+priv fn gfx_muted() -> u16 { rgb(168,155,193) }
+priv fn gfx_dark() -> u16 { rgb(11,8,36) }
+
+priv fn gfx_len(msg: [u8]) -> u64 {
+    let i = 0u64
+    while i < msg.len() && msg[i] != 0 { i += 1 }
+    i
+}
+
+priv fn gfx_append(mut buf: [u8], start: u64, msg: [u8]) {
+    let n = gfx_len(msg)
+    if start+n > buf.len() { return }
+    for i in 0..n { buf[start+i] = msg[i] }
+}
+
+priv fn gfx_upper(mut buf: [u8], msg: [u8]) {
+    let n = gfx_len(msg)
+    if n > buf.len() {
+        n = buf.len()
+        while n > 0 && (msg[n]&192) == 128 { n -= 1 }
+    }
+    for i in 0..n {
+        let ch = msg[i]
+        buf[i] = if ch >= 97 && ch <= 122 { ch-32 } else { ch }
+    }
+}
+
+priv fn gfx_title(mut f: [u16], a: [u8], msg: [u8], subtitle: [u8], bg: u16) {
+    fill(mut f,bg)
+    let sub = gfx_len(subtitle) > 0
+    let size = if sub { 14i32 } else { 18i32 }
+    while size > 12 && tw(a,msg,size,true) > 202 { size -= 1 }
+    label(mut f,a,8,1,msg,size,gfx_gold(),true,0)
+    if sub { label(mut f,a,8,19,subtitle,9,gfx_muted(),false,0) }
+}
+
+priv fn gfx_footer(mut f: [u16], a: [u8], msg: [u8]) {
+    rect(mut f,0,121,240,14,gfx_dark())
+    let size = 10i32
+    while size > 8 && tw(a,msg,size,false) > 232 { size -= 1 }
+    label(mut f,a,120,124,msg,size,gfx_muted(),false,1)
+}
+
+priv fn gfx_mode_footer(mut f: [u16], a: [u8], mode_name: [u8]) {
+    let text = [0u8;24]
+    gfx_append(mut text,0,b"MODE: ")
+    gfx_append(mut text,6,mode_name)
+    rect(mut f,0,121,240,14,gfx_dark())
+    label(mut f,a,120,123,text,11,gfx_gold(),true,1)
+}
+
+priv fn gfx_menu_size(a: [u8], msg: [u8], maximum: i32, width: i32, height: i32) -> i32 {
+    let text = [0u8;128]
+    gfx_upper(mut text,msg)
+    let size = maximum
+    while size > 9 && (th(a,b"AgjQ$123",size,true) > height || tw(a,text,size,true) > width) {
+        size -= 1
+    }
+    size
+}
+
+priv fn gfx_tile(mut f: [u16], x: i32, y: i32, w: i32, h: i32, selected: bool) {
+    if selected { round_rect(mut f,x,y,w,h,gfx_select(),gfx_gold(),2) }
+    else { round_rect(mut f,x,y,w,h,gfx_panel(),gfx_line(),1) }
+}
+
+priv fn gfx_coach(mut f: [u16], a: [u8], x: i32, msg: [u8], selected: bool) {
+    let text = [0u8;128]
+    gfx_upper(mut text,msg)
+    let first = gfx_menu_size(a,b"Use best action",14,96,11)
+    let size = gfx_menu_size(a,b"Play my choice",first,96,11)
+    let color = if selected { gfx_gold() } else { gfx_white() }
+    gfx_tile(mut f,x,105,108,14,selected)
+    label(mut f,a,x+54,105+(14-th(a,text,size,true))/2,text,size,color,true,1)
+}
+
+// A positive size selects shared left-aligned menu metrics. Zero fits and
+// centers each individual row, as used by custom controls.
+priv fn gfx_row(mut f: [u16], a: [u8], x: i32, y: i32, w: i32, h: i32, msg: [u8],
+                selected: bool, enabled: bool, size: i32) {
+    let text = [0u8;128]
+    gfx_upper(mut text,msg)
+    gfx_tile(mut f,x,y,w,h,selected)
+    let c = if !enabled { gfx_muted() } else if selected { gfx_gold() } else { gfx_white() }
+    if size > 0 {
+        let offset = (h-th(a,b"AgjQ$123",size,true))/2
+        label(mut f,a,x+8,y+offset,text,size,c,true,0)
+    } else {
+        let pt = 14i32
+        while pt > 10 && (tw(a,text,pt,true) > w-12 || th(a,text,pt,true) > h-3) { pt -= 1 }
+        label(mut f,a,x+w/2,y+(h-th(a,text,pt,true))/2,text,pt,c,true,1)
+    }
+}
+
+priv fn gfx_peek(mut f: [u16], a: [u8], msg: [u8], y: i32, h: i32, wrap: bool) {
+    let upper = [0u8;128]
+    let text = [0u8;128]
+    gfx_upper(mut upper,msg)
+    if wrap {
+        gfx_append(mut text,0,b"NEXT: ")
+        gfx_append(mut text,6,upper)
+    } else { gfx_append(mut text,0,upper) }
+    rect(mut f,8,y,224,h,gfx_panel())
+    let size = 13i32
+    while size > 8 && tw(a,text,size,false) > 208 { size -= 1 }
+    label(mut f,a,16,y,text,size,gfx_muted(),false,0)
+    rect(mut f,0,y+h,240,121-y-h,gfx_bg())
+    for i in 0i32..h {
+        let fade = gfx_min(192,48+i*18).to_u8()
+        for x in 8i32..232 { blend(mut f,x,y+i,gfx_bg(),fade) }
+    }
+}
+
+priv fn gfx_scroll(mut f: [u16], a: [u8], note: [u8]) {
+    if gfx_len(note) > 0 { label(mut f,a,120,112,note,9,gfx_muted(),false,1) }
+}
+
+priv fn gfx_item_at(items: [u8], index: i32) -> u64 {
+    let pos = 0u64
+    for _ in 0i32..index {
+        while pos < items.len() && items[pos] != 0 { pos += 1 }
+        if pos < items.len() { pos += 1 }
+    }
+    pos
+}
+
+// Items are NUL-separated. An empty note leaves room for the fifth item.
+priv fn gfx_list(mut f: [u16], a: [u8], items: [u8], count: i32, focus: i32, note: [u8]) {
+    if count <= 0 {
+        gfx_footer(mut f,a,b"BLUE: BACK")
+        return
+    }
+    let has_note = gfx_len(note) > 0
+    let capacity = if has_note { 4i32 } else { 5i32 }
+    let pitch = if has_note { 18i32 } else { 16i32 }
+    let height = if has_note { 17i32 } else { 16i32 }
+    let rows = gfx_min(capacity,count)
+    let current = gfx_max(0,gfx_min(count-1,focus))
+    let top = gfx_max(0,current+1-rows)
+    let size = 14i32
+    let pos = 0u64
+    for _ in 0i32..count {
+        let end = pos+gfx_len(items[pos..])
+        size = gfx_menu_size(a,items[pos..end],size,208,height-4)
+        pos = if end < items.len() { end+1 } else { end }
+    }
+    for row in 0i32..rows {
+        let start = gfx_item_at(items,top+row)
+        gfx_row(mut f,a,8,30+row*pitch,224,height,items[start..],top+row==current,true,size)
+    }
+    let wrap = top > 0 && current == count-1
+    if top+rows < count || wrap {
+        let start = if wrap { 0u64 } else { gfx_item_at(items,top+rows) }
+        if has_note { gfx_peek(mut f,a,items[start..],103,8,wrap) }
+        else { gfx_peek(mut f,a,items[start..],112,9,wrap) }
+    }
+    if !has_note && count > capacity {
+        let thumb = gfx_max(12,79*capacity/count)
+        let offset = (79-thumb)*top/(count-capacity)
+        rect(mut f,236,30,2,79,gfx_line())
+        rect(mut f,236,30+offset,2,thumb,gfx_muted())
+    }
+    gfx_scroll(mut f,a,note)
+    gfx_footer(mut f,a,b"GREY: NEXT   BLUE: SELECT")
+}
+
+priv fn gfx_cut(mut f: [u16], a: [u8], decks: i32, index: i32, choose_decks: bool, bg: i32, back: i32) {
+    if decks < 1 || decks > 8 { return }
+    gfx_title(mut f,a,b"CUT THE SHOE",[0u8],felt(bg))
+    let text = [0u8;24]
+    text[0] = (48+decks).to_u8()
+    if decks == 1 { gfx_append(mut text,1,b" DECK - PLAYER CUT") }
+    else { gfx_append(mut text,1,b" DECKS - PLAYER CUT") }
+    label(mut f,a,120,20,text,11,gfx_white(),true,1)
+    for i in 0i32..22 { card(mut f,a,20+8*i,36,-1,true,back) }
+    let margin = if decks == 1 { 10i32 } else { 52i32 }
+    let total = 52*decks
+    let cards = margin+(total-2*margin)*gfx_max(0,gfx_min(16,index))/16
+    let x = 20+((168+sprite_w(a,105))*cards+total/2)/total
+    rect(mut f,x,34,3,54,gfx_gold())
+    rect(mut f,x-3,32,9,4,gfx_gold())
+    label(mut f,a,120,99,b"GREY: MOVE   BLUE: CUT",12,gfx_gold(),true,1)
+    if choose_decks { label(mut f,a,120,116,b"HOLD BLUE: DECKS",9,gfx_white(),false,1) }
+}

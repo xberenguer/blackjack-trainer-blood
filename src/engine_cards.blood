@@ -1,0 +1,104 @@
+namespace trainer
+
+// Card IDs follow the supplied deck order. Ranks run from two through ace.
+priv fn eng_value(id: i32) -> i32 {
+    let rank = id % 13 + 2
+    if rank == 14 { 11 } else if rank > 10 { 10 } else { rank }
+}
+
+// Each 56-word hand holds count, total, soft, wager, returned, split,
+// split aces, done, doubled, outcome, natural, held, 22 faces, 22 positions.
+// Outcomes 0..6: pending, win, loss, push, blackjack, bust, surrender.
+priv fn eng_hand(i: i32) -> u64 { 312 + 56*i.to_u64() }
+
+// Owner 0 is the player. Other owners 1..6 are stored in table order
+// without the player. The two words at the header give hand count and turn.
+priv fn eng_owner(s: [i32], place: i32) -> i32 {
+    if place == s[24] { 0 } else if place < s[24] { place+1 } else { place }
+}
+
+priv fn eng_header(owner: i32) -> u64 {
+    if owner == 0 { 15 } else { 112 + 16*owner.to_u64() }
+}
+
+priv fn eng_bank(owner: i32) -> u64 {
+    if owner == 0 { 1 } else { eng_header(owner)+2 }
+}
+
+priv fn eng_stake(owner: i32) -> u64 {
+    if owner == 0 { 6 } else { eng_header(owner)+4 }
+}
+
+priv fn eng_clear_hands(mut s: [i32], extra: i32) {
+    let end = eng_hand(4*(extra+1))
+    for i in 256u64..end { s[i] = 0 }
+    s[15] = 0
+    s[16] = 0
+    s[19] = 0
+    for j in 0u64..extra.to_u64() {
+        let p = 128+16*j
+        s[p] = 0
+        s[p+1] = 0
+        s[p+4] = 0
+        s[p+5] = 0
+        s[p+6] = 0
+    }
+}
+
+priv fn eng_score(mut s: [i32], h: u64) {
+    let total = 0i32
+    let ace = false
+    let n = s[h].to_u64()
+    for k in 0u64..n {
+        let value = eng_value(s[h+12+k])
+        if value == 11 {
+            ace = true
+            total += 1
+        } else { total += value }
+    }
+    let soft = ace && total <= 11
+    if soft { total += 10 }
+    s[h+1] = total
+    s[h+2] = if soft { 1 } else { 0 }
+    s[h+10] = if n == 2 && total == 21 && s[h+5] == 0 { 1 } else { 0 }
+}
+
+priv fn eng_draw(mut s: [i32], h: u64) -> bool {
+    if s[h] >= 22 { return false }
+    if s[27] >= s[28] && !eng_recover(mut s) {
+        s[40] = 4
+        return false
+    }
+    let at = s[27].to_u64()
+    let id = s[2336+at].to_u64()
+    if s[3168+id] != 0 { return false }
+    s[27] += 1
+    s[13] = s[31]*52 - s[28] + s[27]
+    s[3168+id] = 1
+    let n = s[h].to_u64()
+    if h != 256 || n == 0 || s[19] == 1 { s[3584+id] = 1 }
+    s[h+12+n] = s[1920+at]
+    s[h+34+n] = s[2752+id]
+    s[h] += 1
+    eng_score(mut s,h)
+    true
+}
+
+priv fn eng_reveal(mut s: [i32]) {
+    s[19] = 1
+    let n = s[256].to_u64()
+    for i in 0u64..n {
+        let id = eng_physical(s,s[290+i])
+        s[3584+id] = 1
+    }
+}
+
+priv fn eng_release(mut s: [i32], h: u64) {
+    if s[h+11] == 0 { return }
+    let n = s[h].to_u64()
+    for i in 0u64..n {
+        let id = eng_physical(s,s[h+34+i])
+        s[3168+id] = 2
+    }
+    s[h+11] = 0
+}

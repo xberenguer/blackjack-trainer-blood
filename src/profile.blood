@@ -1,0 +1,124 @@
+namespace trainer
+
+priv fn table_pick(mut s:[i32],v:i32,i:i32) {
+    if v==V_TABLE_MENU {
+        if i==4 {root_row(mut s,4)}
+        else if i==0 {
+            if !eng_between(s) || busy(s) {notice(mut s,5,V_TABLE_MENU,0)
+                return}
+            s[PROFILE]=s[30]
+            s[DECKS]=s[31]
+            s[MINIMUM]=s[37]
+            s[MAXIMUM]=s[38]
+            s[DEPTH]=s[39]
+            go(mut s,V_PROFILE,0)
+        } else if i==1 {go(mut s,V_RULES,0)}
+        else if i==2 {
+            if busy(s) {notice(mut s,14,V_TABLE_MENU,2)}
+            else {s[SHOWN_HELP]=1
+                s[AID]=s[AID] | 6
+                go(mut s,V_SHOE_INFO,0)}
+        } else if s[15]==0 || busy(s) {notice(mut s,6,V_TABLE_MENU,3)}
+        else if s[23]>0 {go(mut s,V_SEAT_CARDS,0)}
+        else {s[CARD_GROUP]=if s[0]==3 {s[16]} else {s[HAND_INDEX]}
+            s[CARD_PAGE]=0
+            go(mut s,V_CARDS,0)}
+    } else if v==V_WAGER {
+        if i<4 { let bet=quick(s,i)
+            if eng_bet(mut s,bet) {sound(mut s,4,false)
+                resume_table(mut s)}
+            else {notice(mut s,17,V_WAGER,0)}
+        } else if i==4 {s[AMOUNT]=s[4]
+            go(mut s,V_AMOUNT,0)}
+        else {resume_table(mut s)}
+    } else if v==V_AMOUNT || v==V_PROFILE_AMOUNT {
+        let profile=v==V_PROFILE_AMOUNT
+        let low=if !profile {s[37]} else if s[EDIT_MIN]!=0 {500i32} else {s[MINIMUM]}
+        let high=if !profile {s[38]} else if s[EDIT_MIN]!=0 {s[MAXIMUM]} else {1000000i32}
+        if i<4 {
+            let d=step_value(s,i>=2)
+            s[AMOUNT]=clamp_i(s[AMOUNT]+if i%2==0 { d } else { -d },low,high)
+        } else if profile {
+            if s[EDIT_MIN]!=0 {s[MINIMUM]=s[AMOUNT]} else {s[MAXIMUM]=s[AMOUNT]}
+            go(mut s,V_PROFILE,0)
+        } else {
+            let bet=s[AMOUNT]
+            if eng_bet(mut s,bet) {sound(mut s,4,false)
+                resume_table(mut s)}
+        }
+    } else if v==V_PROFILE {
+        if i==0 {let pick=profile_index(s[PROFILE])
+            go(mut s,V_PROFILE_PRESET,pick)}
+        else if i==1 || i==2 {s[EDIT_MIN]=yes(i==1)
+            s[AMOUNT]=if i==1 {s[MINIMUM]} else {s[MAXIMUM]}
+            go(mut s,V_PROFILE_AMOUNT,0)}
+        else if i==3 {let pos=0i32
+            for k in 0i32..7 { if depth_at(k)==s[DEPTH] {pos=k} }
+            go(mut s,V_PROFILE_DEPTH,pos)}
+        else if i==4 {
+            if s[31]==1 {notice(mut s,7,V_PROFILE,0)}
+            else {s[SEATS]=s[23]
+                s[SEAT]=s[24]
+                go(mut s,V_TABLE_SEATS,0)}
+        } else if i==5 {go(mut s,V_SEAT_CARDS,0)}
+        else if i==6 {
+            let p=s[PROFILE]
+            let n=s[DECKS]
+            let lo=s[MINIMUM]
+            let hi=s[MAXIMUM]
+            let cut=s[DEPTH]
+            if eng_configure(mut s,p,n,lo,hi,cut) {new_cut(mut s)}
+            else {notice(mut s,15,V_PROFILE,0)}
+        } else {go(mut s,V_TABLE_MENU,0)}
+    } else if v==V_PROFILE_PRESET {
+        if i<5 {s[PROFILE]=i+yes(i>=2)}
+        else if i<7 {s[MINIMUM]=10000
+            s[MAXIMUM]=1000000
+            s[DECKS]=6
+            s[PROFILE]=i-5
+            s[DEPTH]=75}
+        go(mut s,V_PROFILE,0)
+    } else if v==V_PROFILE_DEPTH {
+        if i<7 {s[DEPTH]=depth_at(i)}
+        go(mut s,V_PROFILE,0)
+    } else if v==V_TABLE_SEATS {
+        if i==0 {s[SEATS]=(s[SEATS]+1)%7
+            s[SEAT]=imin(s[SEAT],s[SEATS])}
+        else if i==1 {s[SEAT]=(s[SEAT]+1)%(s[SEATS]+1)}
+        else if i==2 {
+            let n=s[SEATS]
+            let k=s[SEAT]
+            let shoe=s[17]
+            if !eng_seats(mut s,n,k) {notice(mut s,16,V_TABLE_SEATS,0)}
+            else if shoe!=s[17] {new_cut(mut s)}
+            else {
+                // Reapplying the same seats preserves the shoe, count and aid flags.
+                let pick=eng_bound(mut s,17)
+                s[CUT_INDEX]=pick
+                resume_table(mut s)
+            }
+        } else if i==3 {go(mut s,V_SEAT_CARDS,0)}
+        else {go(mut s,V_PROFILE,0)}
+    }
+}
+priv fn new_cut(mut s:[i32]) {
+    let pick=eng_bound(mut s,17)
+    s[CUT_INDEX]=pick
+    s[AID]=0
+    s[RUNNING]=0
+    s[OBSERVED]=0
+    resume_table(mut s)
+}
+priv fn select_decks(mut s:[i32]) {
+    let n=deck(s[SELECTED])
+    let p=s[30]
+    let lo=s[37]
+    let hi=s[38]
+    let cut=s[39]
+    if n!=s[31] && eng_configure(mut s,p,n,lo,hi,cut) {
+        s[DECKS]=n
+        s[RUNNING]=0
+        s[OBSERVED]=0
+    }
+    go(mut s,V_CUT,0)
+}

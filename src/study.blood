@@ -1,0 +1,303 @@
+namespace trainer
+
+// The current graph, next setup and running simulation have separate state.
+// A recorded selection never changes the active game's bankroll or shoe.
+priv const ST_BASE:u64=4250
+priv const ST_GRAPH:u64=4251
+priv const ST_FOCUS:u64=4252
+priv const ST_INSPECT:u64=4253
+priv const ST_ORIGIN:u64=4254
+priv const ST_DETAIL:u64=4255
+priv const ST_POS:u64=4256
+priv const ST_LEFT:u64=4257
+priv const ST_RIGHT:u64=4258
+priv const ST_BANDS:u64=4259
+priv const ST_SCALE:u64=4260
+priv const ST_LOW:u64=4261
+priv const ST_HIGH:u64=4262
+priv const ST_ERROR:u64=4263
+priv const ST_NEXT:u64=4264
+priv const ST_READY:u64=4265
+priv const ST_CONFIG:u64=4266
+priv const ST_ZOOM:u64=4284
+priv const ST_EDIT:u64=4285
+priv const ST_DIGITS:u64=4286
+priv const ST_CURSOR:u64=4287
+// Last applied range, independent of the editable lower/upper fields.
+priv const ST_LAST_LOW:u64=4288
+priv const ST_LAST_HIGH:u64=4289
+priv const ST_ENGINE:u64=16384
+priv const ST_SIM:u64=20480
+priv const ST_PROGRESS:u64=20498
+priv const ST_DONE:u64=20499
+priv const ST_FIRST:u64=20500
+priv const ST_LAST:u64=20501
+priv const ST_COUNT:u64=20502
+priv const ST_ACTUAL:u64=20503
+priv const ST_AHEAD:u64=20504
+priv const ST_SE:u64=20505
+priv const ST_DIGIT:u64=20555
+priv const ST_HISTORY:u64=20540
+
+priv fn st_round(s:[i32],i:i32)->i32 {
+    let idx=s[STUDY_IDX]
+    if idx<0 {
+        let span=s[ST_LAST]-s[ST_FIRST]
+        return s[ST_FIRST]+(span.to_i64()*i.to_i64()/imax(1,s[ST_COUNT]-1).to_i64()).to_i32()
+    }
+    if idx>=675 {st_limit(idx)*(128*i/50)/128} else {st_limit(idx)*i/50}
+}
+priv fn st_n(s:[i32])->i32 { if s[STUDY_IDX]<0 {imax(1,s[ST_COUNT])} else {51} }
+priv fn st_viewport(mut s:[i32]) {
+    s[ST_LEFT]=0
+    s[ST_RIGHT]=st_n(s)-1
+    s[ST_POS]=s[ST_RIGHT]
+    s[ST_ZOOM]=0
+    s[ST_BANDS]=2
+    if s[ST_SCALE]!=3 {s[ST_SCALE]=0}
+}
+priv fn st_draft(mut s:[i32],idx:i32) {
+    let unit=st_unit(idx)/100
+    let defaults=[st_limit(idx),1000i32,unit,unit,500,1,2,4,8,12,unit,75,128,20261202,0,
+        st_decks(idx),st_scenario(idx)/9,st_plan(idx)]
+    for i in 0u64..18 {s[ST_CONFIG+i]=defaults[i]}
+}
+priv fn open_study(mut s:[i32]) {
+    if s[ST_READY]==0 {
+        s[ST_READY]=1
+        s[STUDY_IDX]=11
+        s[ST_BASE]=11
+        s[ST_HIGH]=200000
+        st_draft(mut s,146)
+        st_viewport(mut s)
+    }
+    s[ST_GRAPH]=SM_ACTIONS
+    s[ST_FOCUS]=0
+    s[ST_ORIGIN]=0
+    if s[STUDY_IDX]>=0 {s[ST_INSPECT]=0}
+    go(mut s,V_LONG_RUN_EV,0)
+}
+priv fn st_visible(s:[i32],i:i32)->bool {
+    let m=s[STAGE]
+    let active=s[ST_PROGRESS]==1
+    if m==SM_COMPARE && i==6 {return active}
+    if m==SM_RUN && i<=2 {
+        let pending=s[ST_TO]==s[ST_COUNT]-1 && (s[ST_STOP]==0 || s[ST_STOP]==3) &&
+            s[ST_DONE]>0 && (s[ST_DONE]>s[ST_SAMPLE] || s[ST_VALID]>0)
+        return active && (i!=2 || pending)
+    }
+    if m==SM_EXPLORE {
+        if i==0 {return s[ST_INSPECT]==0}
+        if i==8 {return s[ST_INSPECT]!=0 && s[STUDY_IDX]>=0}
+        if i==6 {return !active && s[STUDY_IDX]<0 && s[ST_COUNT]>1}
+    }
+    true
+}
+priv fn st_normalize(mut s:[i32]) {
+    let names=st_names(s[STAGE])
+    let n=1i32
+    for j in 0u64..names.len() {if names[j]==124 {n+=1}}
+    s[SELECTED]%=n
+    while !st_visible(s,s[SELECTED]) {s[SELECTED]=(s[SELECTED]+1)%n}
+}
+priv fn st_menu(mut s:[i32],menu:i32) {
+    s[STAGE]=menu
+    s[ST_ERROR]=0
+    go(mut s,V_LONG_RUN_EV_SETUP,0)
+    st_normalize(mut s)
+}
+priv fn st_detail(mut s:[i32],detail:i32,page:i32) {
+    s[ST_DETAIL]=detail
+    go(mut s,V_LONG_RUN_EV_DETAILS,0)
+    s[PAGE]=page
+}
+priv fn st_graph(mut s:[i32]) {
+    let m=s[STAGE]
+    s[ST_ORIGIN]=0
+    if m==SM_COMPARE || m==SM_EXPLORE {
+        s[ST_GRAPH]=m
+        s[ST_FOCUS]=s[SELECTED]
+    } else if m==SM_RECORDED || m==SM_BALANCE {
+        s[ST_GRAPH]=if m==SM_RECORDED {SM_COMPARE} else {SM_EXPLORE}
+        s[ST_FOCUS]=if m==SM_RECORDED {4} else {5}
+    } else if m!=SM_REPLACERUN {
+        s[ST_GRAPH]=SM_ACTIONS
+        s[ST_FOCUS]=0
+    }
+    go(mut s,V_LONG_RUN_EV,0)
+}
+priv fn st_choose(mut s:[i32],idx:i32) {
+    if s[ST_PROGRESS]==1 && s[STAGE]!=SM_REPLACERUN {
+        s[ST_NEXT]=idx
+        st_menu(mut s,SM_REPLACERUN)
+        return
+    }
+    s[ST_PROGRESS]=0
+    s[PAUSED]=0
+    s[ST_INSPECT]=0
+    s[STUDY_IDX]=idx
+    if idx<675 {s[ST_BASE]=idx}
+    st_viewport(mut s)
+    st_graph(mut s)
+}
+priv fn st_browse(mut s:[i32]) {
+    let idx=s[STUDY_IDX]
+    if idx>=675 {s[STUDY_IDX]=675+((idx-675)^1)}
+    else {
+        let base=s[ST_BASE]
+        let h=st_horizon(base)
+        let extra=h==0 || h==1 || h==3
+        let at=if idx/3==base/3 {idx%3} else {-1i32}
+        let next=if at==2 {0i32} else if at==0 {1i32} else if at==1 && extra {137i32} else {2i32}
+        s[STUDY_IDX]=base/3*3+next
+    }
+    st_viewport(mut s)
+}
+priv fn st_move(mut s:[i32],pos:i32) {
+    let n=st_n(s)
+    s[ST_POS]=clamp_i(pos,0,n-1)
+    let span=s[ST_RIGHT]-s[ST_LEFT]
+    s[ST_LEFT]=clamp_i(s[ST_LEFT],s[ST_POS]-span,s[ST_POS])
+    s[ST_RIGHT]=s[ST_LEFT]+span
+}
+priv fn st_zoom(mut s:[i32],action:i32) {
+    let width=s[ST_RIGHT]-s[ST_LEFT]
+    if action==1 && width>1 && s[ST_ZOOM]<8 {
+        s[ST_HISTORY+s[ST_ZOOM].to_u64()]=s[ST_LEFT]*256+s[ST_RIGHT]
+        s[ST_ZOOM]+=1
+        let span=(width+1)/2
+        s[ST_LEFT]=clamp_i(s[ST_POS]-(s[ST_POS]-s[ST_LEFT])*span/width,0,st_n(s)-1-span)
+        s[ST_RIGHT]=s[ST_LEFT]+span
+    } else if action==2 && s[ST_ZOOM]>0 {
+        s[ST_ZOOM]-=1
+        let saved=s[ST_HISTORY+s[ST_ZOOM].to_u64()]
+        s[ST_LEFT]=saved/256
+        s[ST_RIGHT]=saved%256
+        st_move(mut s,s[ST_POS])
+    } else if action==3 {
+        s[ST_LEFT]=0
+        s[ST_RIGHT]=st_n(s)-1
+        s[ST_ZOOM]=0
+        s[ST_SCALE]=0
+    }
+}
+priv fn st_back(mut s:[i32]) {
+    let m=s[STAGE]
+    let origin=s[ST_ORIGIN]
+    if m==SM_SUGGESTED {
+        s[ST_ORIGIN]=0
+        if origin>1 {st_detail(mut s,5,origin-2)} else {go(mut s,V_LONG_RUN_EV,0)}
+    } else if m==SM_REPLACERUN || m==SM_INPUTS {
+        st_menu(mut s,if origin!=0 {SM_SUGGESTED} else {SM_COMPARE})
+    } else if (m==SM_LEARN || m==SM_COMPARE) && origin!=0 {st_menu(mut s,SM_SUGGESTED)}
+    else if m==SM_ACTIONS {st_graph(mut s)}
+    else if m==SM_LEARN || m==SM_COMPARE || m==SM_EXPLORE {st_menu(mut s,SM_ACTIONS)}
+    else if m==SM_RUN {st_detail(mut s,3,0)}
+    else if m==SM_RECORDED {st_menu(mut s,SM_COMPARE)}
+    else if m==SM_BALANCE {st_menu(mut s,SM_EXPLORE)}
+    else {st_menu(mut s,SM_INPUTS)}
+}
+priv fn st_select(mut s:[i32]) {
+    let i=s[SELECTED]
+    let m=s[STAGE]
+    let base=s[ST_BASE]
+    s[ST_ERROR]=0
+    if m==SM_SUGGESTED {
+        if i<=2 {st_choose(mut s,11+i*135)}
+        else if i==3 {st_choose(mut s,676)}
+        else if i==4 {st_menu(mut s,SM_INPUTS)}
+        else if i==5 {st_menu(mut s,SM_LEARN)}
+        else if i==6 {st_menu(mut s,SM_COMPARE)}
+        else {st_back(mut s)}
+    } else if m==SM_ACTIONS {
+        if i==0 {st_detail(mut s,0,0)}
+        else if i==1 {st_menu(mut s,SM_COMPARE)}
+        else if i==2 {st_menu(mut s,SM_EXPLORE)}
+        else {st_graph(mut s)}
+    } else if m==SM_LEARN {
+        if i==0 {st_detail(mut s,5,0)}
+        else if i==1 {st_detail(mut s,0,0)}
+        else if i<=3 {st_detail(mut s,2,if i==2 {5} else {0})}
+        else if i<=5 {st_detail(mut s,0,if i==4 {1} else {5})}
+        else if s[ST_ORIGIN]!=0 {st_back(mut s)} else {st_graph(mut s)}
+    } else if m==SM_COMPARE {
+        if i<=2 {st_choose(mut s,base/3*3+i)}
+        else if i==3 {st_choose(mut s,678)}
+        else if i==4 {st_menu(mut s,SM_RECORDED)}
+        else if i==5 {st_menu(mut s,SM_INPUTS)}
+        else if i==6 {st_detail(mut s,3,0)}
+        else if s[ST_ORIGIN]!=0 {st_back(mut s)} else {st_graph(mut s)}
+    } else if m==SM_RECORDED {
+        let scenario=st_scenario(base)
+        if i==0 {s[ST_BASE]=(base+135)%675}
+        else if i==1 {s[ST_BASE]+=if scenario/3%3==2 {-18} else {9}}
+        else if i==2 {s[ST_BASE]+=if scenario%3==2 {-6} else {3}}
+        else if i==3 {s[ST_BASE]=base/135*135+(base%135+27)%135}
+        else if i==4 {st_choose(mut s,base)}
+        else if i==5 {st_draft(mut s,base)
+            st_menu(mut s,SM_INPUTS)}
+        else {st_back(mut s)}
+    } else if m==SM_EXPLORE {
+        if i<8 {s[ST_INSPECT]=1}
+        if i<=3 {st_zoom(mut s,i)
+            st_graph(mut s)}
+        else if i==4 {st_edit(mut s,18)}
+        else if i==5 {
+            s[ST_LOW]=s[ST_LAST_LOW]
+            s[ST_HIGH]=s[ST_LAST_HIGH]
+            if s[STUDY_IDX]>=675 {
+                s[ST_LOW]=imin(s[ST_LOW],0)
+                s[ST_HIGH]=imax(s[ST_HIGH],0)
+            }
+            st_menu(mut s,SM_BALANCE)
+        }
+        else if i==6 {st_begin(mut s,true)}
+        else if i==7 {st_detail(mut s,1,0)}
+        else {if i==8 {s[ST_INSPECT]=0}
+            st_graph(mut s)}
+    } else if m==SM_BALANCE {
+        if i<=1 {s[ST_SCALE]=i
+            st_graph(mut s)}
+        else if i==2 {s[ST_BANDS]=(s[ST_BANDS]+1)%3}
+        else if i<=4 {st_edit(mut s,i+16)}
+        else if i<=6 {
+            if s[ST_LOW]>=s[ST_HIGH] {s[ST_ERROR]=5}
+            else {s[ST_LAST_LOW]=s[ST_LOW]
+                s[ST_LAST_HIGH]=s[ST_HIGH]
+                s[ST_SCALE]=i-3
+                st_graph(mut s)}
+        } else {st_back(mut s)}
+    } else if m==SM_REPLACERUN {
+        if i==0 {st_back(mut s)} else {st_choose(mut s,s[ST_NEXT])}
+    } else {st_custom_select(mut s,m,i)}
+}
+priv fn study_event(mut s:[i32],event:i32) {
+    if event==CHORD {return}
+    let v=s[VIEW]
+    let grey=event==TAP_G
+    let hold=event==HOLD_G
+    if v==V_LONG_RUN_EV {
+        let browse=s[ST_INSPECT]==0 && s[STUDY_IDX]>=0
+        if hold {go(mut s,V_REFERENCE,5)}
+        else if event==HOLD_B {st_menu(mut s,s[ST_GRAPH])
+            s[SELECTED]=s[ST_FOCUS]
+            st_normalize(mut s)}
+        else if !browse {st_move(mut s,s[ST_POS]+(if grey {1i32} else {-1i32}))}
+        else if grey {st_browse(mut s)}
+        else {s[ST_ORIGIN]=1
+            st_menu(mut s,SM_SUGGESTED)}
+    } else if v==V_LONG_RUN_EV_DETAILS {
+        let d=s[ST_DETAIL]
+        if d==4 {st_edit_event(mut s,event)}
+        else if hold {st_menu(mut s,if d==5 {SM_LEARN} else {s[STAGE]})}
+        else if event==HOLD_B || (d==3 && grey) {st_menu(mut s,if d==3 {SM_RUN} else {SM_ACTIONS})}
+        else if grey {s[PAGE]=(s[PAGE]+1)%(if d==1 {2i32} else {6i32})}
+        else if d==5 {s[ST_ORIGIN]=s[PAGE]+2
+            st_menu(mut s,SM_SUGGESTED)}
+        else if d==3 {st_graph(mut s)}
+        else {st_menu(mut s,if d==1 {SM_EXPLORE} else {SM_LEARN})}
+    } else if hold {st_back(mut s)}
+    else if grey {s[SELECTED]+=1
+        st_normalize(mut s)}
+    else if event==TAP_B {st_select(mut s)}
+}

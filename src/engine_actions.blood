@@ -1,0 +1,121 @@
+namespace trainer
+
+// Action numbers 0..4 are hit, stand, double, split and surrender.
+priv fn eng_mask(s: [i32], owner: i32) -> i32 {
+    let p = eng_header(owner)
+    if s[p+1] >= s[p] { return 0 }
+    let h = eng_hand(4*owner+s[p+1])
+    if s[h+7] == 1 { return 0 }
+    let mask = 2i32
+    if s[h+1] < 21 && s[h+6] == 0 { mask += 1 }
+    if s[h] == 2 {
+        if s[h+6] == 0 && s[eng_bank(owner)] >= s[h+3] {
+            if s[h+5] == 0 || s[33] == 1 { mask += 4 }
+            if s[p] < 4 && eng_value(s[h+12]) == eng_value(s[h+13]) { mask += 8 }
+        }
+        if s[34] == 1 && s[h+5] == 0 { mask += 16 }
+    }
+    mask
+}
+
+priv fn eng_legal(s: [i32]) -> i32 {
+    if s[0] == 3 { eng_mask(s,0) } else { 0 }
+}
+
+// Insert the right sibling before any later pending hands. Its second card
+// waits until every earlier hand has completed, even on a re-split.
+priv fn eng_split(mut s: [i32], p: u64, h: u64) -> bool {
+    let end = h + 56*(s[p]-s[p+1]).to_u64()
+    let dst = end
+    while dst > h+56 {
+        for i in 0u64..56 { s[dst+i] = s[dst-56+i] }
+        dst -= 56
+    }
+    let right = h+56
+    for i in 0u64..56 { s[right+i] = 0 }
+    s[p] += 1
+    let aces = if eng_value(s[h+13]) == 11 { 1i32 } else { 0i32 }
+    s[right] = 1
+    s[right+3] = s[h+3]
+    s[right+5] = 1
+    s[right+6] = aces
+    s[right+11] = 1
+    s[right+12] = s[h+13]
+    s[right+34] = s[h+35]
+    eng_score(mut s,right)
+    s[h] = 1
+    s[h+5] = 1
+    s[h+6] = aces
+    if !eng_draw(mut s,h) { return false }
+    if aces == 1 || s[h+1] == 21 { s[h+7] = 1 }
+    true
+}
+
+priv fn eng_advance(mut s: [i32], owner: i32) {
+    let p = eng_header(owner)
+    while s[p+1] < s[p] {
+        let h = eng_hand(4*owner+s[p+1])
+        if s[h] == 1 {
+            if !eng_draw(mut s,h) { return }
+            if s[h+6] == 1 || s[h+1] == 21 { s[h+7] = 1 }
+        }
+        if s[h+7] == 0 { break }
+        s[p+1] += 1
+    }
+    if owner == 0 && s[p+1] < s[p] { s[40] = 10 }
+    else { eng_turn(mut s) }
+}
+
+priv fn eng_move(mut s: [i32], owner: i32, action: i32) -> bool {
+    if action < 0 || action > 4 || (eng_mask(s,owner) & (1i32 << action)) == 0 { return false }
+    let p = eng_header(owner)
+    let h = eng_hand(4*owner+s[p+1])
+    let required = if action == 3 { 2i32 } else if action == 0 || action == 2 { 1i32 } else { 0i32 }
+    let first = s[p+1]+1
+    let count = s[p]
+    for i in first..count {
+        if s[eng_hand(4*owner+i)] == 1 { required += 1 }
+    }
+    if !eng_available(s,required) { return false }
+    if action == 2 || action == 3 {
+        let bank = eng_bank(owner)
+        let stake = eng_stake(owner)
+        s[bank] -= s[h+3]
+        s[stake] += s[h+3]
+    }
+    if action == 0 || action == 2 {
+        if action == 2 {
+            s[h+3] *= 2
+            s[h+8] = 1
+        }
+        if !eng_draw(mut s,h) { return false }
+        if action == 2 || s[h+1] >= 21 { s[h+7] = 1 }
+        if s[h+1] > 21 {
+            s[h+9] = 5
+            eng_release(mut s,h)
+        }
+    } else if action == 1 { s[h+7] = 1 }
+    else if action == 3 {
+        if !eng_split(mut s,p,h) { return false }
+    } else {
+        s[h+7] = 1
+        s[h+9] = 6
+        s[h+4] = s[h+3]/2
+        eng_release(mut s,h)
+    }
+    if s[h+7] == 1 { eng_advance(mut s,owner) }
+    else if owner != 0 { eng_turn(mut s) }
+    true
+}
+
+priv fn eng_act(mut s: [i32], action: i32) -> bool {
+    s[0] == 3 && eng_move(mut s,0,action)
+}
+
+priv fn eng_other(mut s: [i32]) -> bool {
+    if s[0] != 7 || s[25] == s[24] { return false }
+    let owner = eng_owner(s,s[25])
+    let h = eng_hand(4*owner+s[eng_header(owner)+1])
+    let action = eng_recommend(s,h,eng_mask(s,owner))
+    eng_move(mut s,owner,action)
+}

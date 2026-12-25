@@ -1,0 +1,193 @@
+namespace trainer
+
+// SplitMix64 uses modular arithmetic. Only the state and its mixing steps
+// use 64 bits. Both signed seed words carry their full 32-bit patterns.
+priv fn eng_low(v: u64) -> i32 { v.to_i32() }
+
+priv fn eng_high(v: u64) -> i32 { (v >> 32).to_i32() }
+
+@overflow(wrap)
+priv fn eng_random(mut s: [i32]) -> u64 {
+    let counter = (s[42].to_u32().to_u64() << 32) | s[41].to_u32().to_u64()
+    let next = counter + 0x9e3779b97f4a7c15u64
+    s[41] = eng_low(next)
+    s[42] = eng_high(next)
+    let a = (next ^ (next >> 30)) * 0xbf58476d1ce4e5b9u64
+    let b = (a ^ (a >> 27)) * 0x94d049bb133111ebu64
+    b ^ (b >> 31)
+}
+
+// Reduce in 16-bit digits, avoiding a freestanding 64-bit remainder routine.
+// The largest accepted modulus is 65535, well above a full eight-deck shoe.
+priv fn eng_bound(mut s: [i32], n: i32) -> i32 {
+    if n < 1 || n > 65535 { return -1 }
+    let m = n.to_u32()
+    let base = 65536u32 % m
+    let square = (base * base) % m
+    let threshold = (square * square) % m
+    let value = eng_random(mut s)
+    while value < threshold.to_u64() { value = eng_random(mut s) }
+    let v = (value >> 48).to_u32() % m
+    v = ((v << 16) | ((value >> 32) & 65535).to_u32()) % m
+    v = ((v << 16) | ((value >> 16) & 65535).to_u32()) % m
+    (((v << 16) | (value & 65535).to_u32()) % m).to_i32()
+}
+
+// Upper bound from four player hands of at most 30 and a dealer of 26.
+// Spend the budget on the lowest available cards first.
+priv fn eng_reserve(decks: i32) -> i32 {
+    let budget = 146i32
+    let used = 0i32
+    for v in 1i32..11 {
+        let copies = decks * (if v < 10 { 4i32 } else { 16i32 })
+        let take = budget / v
+        if take > copies { take = copies }
+        budget -= take * v
+        used += take
+    }
+    used
+}
+
+priv fn eng_marker(decks: i32, pen: i32) -> i32 {
+    let requested = 52 * decks * pen / 100
+    if decks == 1 {
+        let limit = 52 - eng_reserve(1)
+        if requested > limit { return limit }
+    }
+    requested
+}
+
+priv fn eng_cut_position(s: [i32], index: i32) -> i32 {
+    let margin = if s[31] == 1 { 10i32 } else { 52i32 }
+    let pick = index
+    if pick < 0 { pick = 0 }
+    if pick > 16 { pick = 16 }
+    margin + (52*s[31] - 2*margin) * pick / 16
+}
+
+priv fn eng_needs_shuffle(s: [i32]) -> bool {
+    s[22] != 0 || s[13] >= s[14] || s[29] != 0 || s[28] - s[27] < 2*(s[23]+2)
+}
+
+priv fn eng_swap(mut s: [i32], a: u64, b: u64) {
+    let card = s[2336+a]
+    s[2336+a] = s[2336+b]
+    s[2336+b] = card
+}
+
+priv fn eng_mix(mut s: [i32], size: i32) {
+    let n = size
+    while n > 1 {
+        let pick = eng_bound(mut s,n)
+        n -= 1
+        eng_swap(mut s,n.to_u64(),pick.to_u64())
+    }
+    for i in 0u64..size.to_u64() { s[1920+i] = s[2336+i] % 52 }
+}
+
+priv fn eng_track(mut s: [i32], size: i32) {
+    for i in 0u64..size.to_u64() {
+        let id = s[2336+i].to_u64()
+        s[2752+id] = i.to_i32()
+    }
+}
+
+priv fn eng_shuffle(mut s: [i32]) -> bool {
+    if !eng_between(s) || !eng_valid(s[30],s[31],s[37],s[38],s[39]) { return false }
+    let size = s[31]*52
+    for i in 0u64..size.to_u64() { s[2336+i] = i.to_i32() }
+    eng_mix(mut s,size)
+    eng_track(mut s,size)
+    for i in 3168u64..4000 { s[i] = 0 }
+    eng_clear_hands(mut s,6)
+    s[0] = 0
+    s[13] = 0
+    s[14] = eng_marker(s[31],s[39])
+    s[17] += 1
+    s[18] = size/2
+    s[22] = 1
+    s[27] = 0
+    s[28] = size
+    s[29] = 0
+    s[40] = 2
+    true
+}
+
+priv fn eng_reverse(mut s: [i32], start: i32, end: i32) {
+    let a = start
+    let b = end - 1
+    while a < b {
+        eng_swap(mut s,a.to_u64(),b.to_u64())
+        a += 1
+        b -= 1
+    }
+}
+
+priv fn eng_burn(mut s: [i32]) {
+    let id = s[2336].to_u64()
+    s[3168+id] = 2
+    s[27] = 1
+    s[13] = s[31]*52 - s[28] + 1
+}
+
+priv fn eng_cut(mut s: [i32], at: i32) -> bool {
+    if s[0] != 0 || !eng_valid(s[30],s[31],s[37],s[38],s[39])
+        || at < eng_cut_position(s,0) || at > eng_cut_position(s,16) { return false }
+    let size = s[31]*52
+    eng_reverse(mut s,0,at)
+    eng_reverse(mut s,at,size)
+    eng_reverse(mut s,0,size)
+    for i in 0u64..size.to_u64() { s[1920+i] = s[2336+i] % 52 }
+    eng_track(mut s,size)
+    eng_burn(mut s)
+    s[0] = 1
+    s[18] = at
+    s[22] = 0
+    s[40] = 3
+    true
+}
+
+priv fn eng_discard_count(s: [i32]) -> i32 {
+    let count = 0i32
+    for i in 0u64..(52*s[31]).to_u64() {
+        if s[3168+i] == 2 { count += 1 }
+    }
+    count
+}
+
+priv fn eng_available(s: [i32], required: i32) -> bool {
+    let left = s[28] - s[27]
+    left >= required || (s[31] != 1 && !eng_between(s) && eng_discard_count(s) > required-left)
+}
+
+// Do not remap original positions during a refill. The discard rack becomes
+// unknown again, and every held card keeps its identity and exposure.
+priv fn eng_recover(mut s: [i32]) -> bool {
+    if s[31] == 1 || eng_between(s) || s[27] < s[28] || eng_discard_count(s) < 2 { return false }
+    let n = 0i32
+    for i in 0u64..(52*s[31]).to_u64() {
+        if s[3168+i] != 1 { s[3584+i] = 0 }
+        if s[3168+i] == 2 {
+            s[2336+n.to_u64()] = i.to_i32()
+            s[3168+i] = 0
+            n += 1
+        }
+    }
+    eng_mix(mut s,n)
+    s[28] = n
+    eng_burn(mut s)
+    s[17] += 1
+    s[26] += 1
+    s[29] = 1
+    s[40] = 16
+    true
+}
+
+priv fn eng_physical(s: [i32], position: i32) -> u64 {
+    if s[29] == 0 { return s[2336+position.to_u64()].to_u64() }
+    for i in 0u64..(52*s[31]).to_u64() {
+        if s[2752+i] == position { return i }
+    }
+    assert false
+    0
+}

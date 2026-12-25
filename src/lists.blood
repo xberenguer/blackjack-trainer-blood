@@ -1,0 +1,163 @@
+namespace trainer
+
+priv fn screen_line(mut f:[u16],a:[u8],y:i32,msg:[u8]) {
+    fit_label(mut f,a,8,y,msg,13,WHITE,false)
+}
+priv fn fit_label(mut f:[u16],a:[u8],x:i32,y:i32,msg:[u8],px:i32,c:u16,bold:bool) {
+    let n=px
+    while n>8 && tw(a,msg,n,bold)>224 {n-=1}
+    label(mut f,a,x,y,msg,n,c,bold,0)
+}
+priv fn paragraph(mut f:[u16],a:[u8],msg:[u8],y:i32,size:i32,rows:i32,plain:bool) {
+    let start=0u64
+    let n=blen(msg)
+    let limit=if plain {224i32} else {220i32}
+    for i in 0i32..rows {
+        if start>=n {return}
+        let line=[0u8;128]
+        let end=start
+        let last=start
+        while end<n && end-start<126 && msg[end]!=10 {
+            line[end-start]=msg[end]
+            // Menu paragraphs fit a whole word. The information screens
+            // wrap before the current byte, including an overflowing space.
+            let boundary=end+1==n || msg[end+1]<=32
+            if (!plain || boundary) && tw(a,line,size,false)>limit && end>start {
+                if last>start {end=last}
+                break
+            }
+            if msg[end]==32 {last=end}
+            end+=1
+        }
+        line[end-start]=0
+        if plain {label(mut f,a,8,y+i*(size+2),line,size,WHITE,false,0)}
+        else {fit_label(mut f,a,8,y+i*(size+3),line,size,MUTED,false)}
+        start=end
+        while start<n && msg[start]<=32 {start+=1}
+    }
+}
+priv fn row_caption(mut buf:[u8],s:[i32],i:i32) {
+    let v=s[VIEW]
+    if v==V_MENU {
+        let n=extra_count(s)
+        if i<n {add(mut buf,move_name(extra_move(s,i)))}
+        else {selection(mut buf,list_rows(v),i-n)}
+        return
+    }
+    selection(mut buf,list_rows(v),i)
+    if v==V_TRAINING {
+        if i==0 {add(mut buf,mode_name(s[MODE]))}
+        if i==1 {if s[POLICY]==1 {add(mut buf,b"Hi-Lo")} else {add(mut buf,b"Basic")}}
+    } else if v==V_LIVE_COUNTS && i<2 {
+        selection(mut buf,b"Off|RC|RC + TC",if i==0 {s[COUNT]} else {s[GUIDE_COUNT]})
+    } else if v==V_SOUND {
+        if i==0 { add(mut buf,onoff(s[MASTER])) }
+        else if i==1 {num(mut buf,s[VOLUME])
+            add(mut buf,b"% >")}
+    } else if v==V_SOUND_CATEGORIES && i<3 {add(mut buf,onoff(s[MASK] & (1i32<<i)))}
+    else if v==V_SETTINGS && i==2 {
+        if s[FAST]>0 {add(mut buf,b"Fast")} else {add(mut buf,b"Normal")}
+    } else if v==V_DISPLAY {
+        if i==0 {num(mut buf,br_percent(s))
+            add(mut buf,b"% >")}
+        if i==1 {selection(mut buf,b"Normal|Flipped",s[FLIP])}
+    } else if v==V_WAGER && i<4 {cash(mut buf,quick(s,i),false)}
+    else if (v==V_AMOUNT || v==V_PROFILE_AMOUNT) && i<4 {cash(mut buf,step_value(s,i>=2),false)}
+    else if v==V_PROFILE_PRESET {add(mut buf,preset_label(i))}
+    else if v==V_PROFILE {
+        if i==1 {cash(mut buf,s[MINIMUM],false)}
+        if i==2 {cash(mut buf,s[MAXIMUM],false)}
+        if i==3 {
+            if s[DECKS]==1 {add(mut buf,b"38% (1D cap)")}
+            else {num(mut buf,s[DEPTH])
+                add(mut buf,b"%")}
+        }
+        if i==4 {if s[31]==1 {add(mut buf,b"Solo table (one deck)")} else {add(mut buf,b"Other seats / your place")}}
+    } else if v==V_TABLE_SEATS {
+        if i==0 {num(mut buf,s[SEATS])}
+        if i==1 {pair_num(mut buf,s[SEAT]+1,b" / ",s[SEATS]+1)}
+    } else if v==V_WAGER_PRACTICE && i==0 { add(mut buf,onoff(s[AUTO_WAGER])) }
+    else if v==V_DEVIATION_PRACTICE {
+        if i==1 {drill_title(mut buf,s[DRILL_TARGET])
+            add(mut buf,b" >")}
+        if i==2 {selection(mut buf,b"Mixed|Below|At|Above",s[DRILL_MIX])}
+        if i==3 {selection(mut buf,b"6 decks H17 / DAS / LS|6 decks S17 / DAS / LS|8 decks H17 / DAS / LS|6 decks H17 / no surrender|6 decks H17 / no DAS|6 decks H17 / pays 6:5",s[DRILL_PROFILE])}
+    }
+}
+priv fn list_subtitle(mut msg:[u8],s:[i32]) {
+    let v=s[VIEW]
+    if v==V_WAGER {add(mut msg,b"Virtual chips / table limits")}
+    if v==V_AMOUNT || v==V_PROFILE_AMOUNT {add(mut msg,b"Amount ")
+        cash(mut msg,s[AMOUNT],false)}
+    if v==V_ANALYSIS_MENU {add(mut msg,b"Completed rounds in your session")}
+    if v==V_TABLE_SEATS {add(mut msg,b"Optional basic-strategy virtual tablemates")}
+    if v==V_PROFILE || v==V_PROFILE_PRESET {
+        num(mut msg,s[DECKS])
+        add(mut msg,b"D / ")
+        if v==V_PROFILE {add(mut msg,preset_label(profile_index(s[PROFILE])))}
+        else {add(mut msg,b"high limit = training examples")}
+    }
+    if v==V_PROFILE_DEPTH {
+        if s[DECKS]==1 {add(mut msg,b"1 deck: cut capped at 20 of 52 cards")}
+        else {add(mut msg,b"Marker controls when the next shoe starts")}
+    }
+}
+priv fn draw_list(mut f:[u16],a:[u8],s:[i32]) {
+    let v=s[VIEW]
+    let pos=s[SELECTED]
+    let sub=[0u8;96]
+    list_subtitle(mut sub,s)
+    if v==V_PROFILE_AMOUNT {
+        if s[EDIT_MIN]!=0 {gfx_title(mut f,a,b"MINIMUM BET",sub,BG)}
+        else {gfx_title(mut f,a,b"MAXIMUM BET",sub,BG)}
+    } else {gfx_title(mut f,a,list_title(v),sub,BG)}
+    if v==V_MENU {label(mut f,a,232,6,b"v1.0.0",10,rgb(160,160,160),false,2)}
+    let text=[0u8;512]
+    let n=list_count(s)
+    let j=0u64
+    for i in 0i32..n {
+        let row=[0u8;80]
+        row_caption(mut row,s,i)
+        j=push_item(mut text,j,row)
+    }
+    gfx_list(mut f,a,text,n,pos,b"")
+    if v==V_WAGER || v==V_PROFILE || v==V_PROFILE_PRESET || v==V_PROFILE_AMOUNT ||
+       v==V_AMOUNT || v==V_PROFILE_DEPTH || v==V_TABLE_SEATS {
+        if s[TOAST_TILL]!=0 {toast(mut f,a,s)}
+        return
+    }
+    let direct=((v==V_TRAINING || v==V_LIVE_COUNTS) && pos<2) || (v==V_SETTINGS && pos==2) ||
+        (v==V_SOUND && pos==0) || (v==V_SOUND_CATEGORIES && pos<3) || (v==V_DISPLAY && pos==1) ||
+        (v==V_DEVIATION_PRACTICE && (pos==2 || pos==3)) || (v==V_WAGER_PRACTICE && pos==0)
+    if direct {gfx_footer(mut f,a,b"GREY: NEXT   BLUE: CHANGE")}
+    else if v==V_SOUND_TESTS && pos<3 {gfx_footer(mut f,a,b"GREY: NEXT   BLUE: TEST")}
+    else {gfx_footer(mut f,a,b"GREY: NEXT   BLUE: SELECT")}
+}
+priv fn slider(mut f:[u16],a:[u8],s:[i32]) {
+    let vol=s[VIEW]==V_AUDIO_VOLUME
+    let n=if vol {s[VOLUME]} else {br_percent(s)}
+    if vol {gfx_title(mut f,a,b"VOLUME",b"Fine steps below 10%",BG)}
+    else {gfx_title(mut f,a,b"BRIGHTNESS",b"Display level",BG)}
+    let msg=[0u8;12]
+    num(mut msg,n)
+    add(mut msg,b"%")
+    label(mut f,a,120,48,msg,24,GOLD,true,1)
+    rect(mut f,24,84,192,6,rgb(24,19,59))
+    rect(mut f,24,84,192*n/100,6,rgb(160,160,160))
+    if vol {label(mut f,a,120,101,b"HOLD BLUE: TEST   HOLD GREY: GAME",9,MUTED,false,1)}
+    else {label(mut f,a,120,101,b"HOLD GREY: GAME",9,MUTED,false,1)}
+    gfx_footer(mut f,a,b"GREY: LOWER   BLUE: HIGHER")
+}
+priv fn colors_page(mut f:[u16],a:[u8],s:[i32]) {
+    gfx_title(mut f,a,b"COLORS",b"",felt(s[BACKGROUND]))
+    card_back(mut f,a,16,27,58,84,s[BACK])
+    for i in 0i32..3 {
+        let row=[0u8;48]
+        selection(mut row,b"Background: |Card back: |Back",i)
+        if i==0 {selection(mut row,b"Black|Blue|Green|Red|Purple",s[BACKGROUND])}
+        if i==1 {selection(mut row,b"Gold|Red|Blue|Charcoal|Magenta",s[BACK])}
+        gfx_row(mut f,a,85,35+i*25,147,17,row,s[SELECTED]==i,true,0)
+    }
+    if s[SELECTED]==2 {gfx_footer(mut f,a,b"GREY: NEXT   BLUE: BACK")}
+    else {gfx_footer(mut f,a,b"GREY: NEXT   BLUE: CHANGE")}
+}

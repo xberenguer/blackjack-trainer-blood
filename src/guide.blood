@@ -1,0 +1,249 @@
+namespace trainer
+
+priv fn reason_id(s:[i32],action:i32)->i32 {
+    if action>=5 {return if s[POLICY]==1 && s[31]>1 {43} else {44}}
+    let h=eng_hand(s[16])
+    let v=s[h+1]
+    let pair=pair_value(s,h)
+    let up=eng_value(s[268])
+    let legal=eng_legal(s)
+    let one=s[31]==1
+    let soft=s[h+2]!=0
+    if one && s[POLICY]!=0 {return 42}
+    let base=eng_advice(s)
+    if base!=action {return 100+index_rule(s,h,up,pair,legal,base)}
+    if one && pair==7 && up==10 {return 30}
+    if action==4 {
+        if one {return if pair==7 {31} else {33}}
+        return if pair==8 {3} else if v==17 {4} else {5}
+    }
+    if action==3 {
+        if one {return 32}
+        return match pair {11=>6,8=>7,4=>8,9=>9,_=>10}
+    }
+    let full=eng_chart(v,soft,pair,up,legal|4,one,s[33]!=0,s[32]!=0)
+    if full==2 && action!=2 {return if soft && v>=18 {1} else {2}}
+    if one {
+        if !soft {return match action {2=>39,1=>40,_=>41}}
+        if action==2 {return if v>=18 {35} else {34}}
+        if action==0 {return 38}
+        return if v==18 && up==11 {37} else {36}
+    }
+    if soft {
+        if action==2 {return match v {12=>11,13 | 14=>12,15 | 16=>13,17=>14,18=>15,_=>18}}
+        if v==18 {return if action==1 {16} else {17}}
+        return if v>=19 {19} else {20}
+    }
+    if action==2 {return 12+v}
+    if v>=17 {return 24}
+    if v==12 {return 25+yes(action==0)}
+    if v>=13 {return 27+yes(action==0)}
+    29
+}
+priv fn rank_text(mut t:[u8],up:i32,words:bool) {
+    if up==11 {add(mut t,ch(words,b"Ace",b"A"))} else {num(mut t,up)}
+}
+priv fn dealer_words(mut buf:[u8],mask:i32) {
+    let first=true
+    let i=0i32
+    while i<10 {
+        if (mask & (1i32<<i))!=0 {
+            if !first {add(mut buf,b",")}
+            first=false
+            let start=i
+            rank_text(mut buf,2+i,true)
+            while i<7 && (mask&(2i32<<i))!=0 {i+=1}
+            if i!=start {add(mut buf,b"-")
+                rank_text(mut buf,2+i,true)}
+        }
+        i+=1
+    }
+}
+priv fn hand_words(mut buf:[u8],total:i32,soft:i32,pair:i32,coach:bool) {
+    if pair!=0 {
+        if pair==11 && coach {add(mut buf,b"Aces")
+            return}
+        add(mut buf,ch(coach,b"Pair ",b"PAIR "))
+        rank_text(mut buf,pair,false)
+        add(mut buf,b"s")
+    } else {
+        if soft==1 {add(mut buf,ch(coach,b"Soft ",b"SOFT "))}
+        else if !coach {add(mut buf,b"HARD ")}
+        num(mut buf,total)
+    }
+}
+priv fn guide_insure(mut f:[u16],a:[u8],s:[i32]) {
+    let counted=s[POLICY]==1 && s[31]!=1
+    let take=advice_for(s,11)==6
+    let msg=[0u8;48]
+    let second=[0u8;48]
+    label(mut f,a,82,1,ch(counted,b"HI-LO ADVICE",ch(s[POLICY]==1,b"1D BASIC MOVE",b"BASIC ADVICE")),9,MUTED,true,0)
+    label(mut f,a,82,13,ch(take,b"INSURE",b"DECLINE"),14,GOLD,true,0)
+    if !counted {add(mut msg,b"Basic policy:")
+        add(mut second,b"no side bet")}
+    else if !take && tc(s)>=3 {add(mut msg,b"Not funded")
+        add(mut second,b"Need ")
+        cash(mut second,s[315]/2,false)}
+    else {add(mut msg,b"TC")
+        signed(mut msg,tc(s))
+        add(mut msg,ch(take,b" >= +3",b" < +3"))
+        add(mut second,ch(take,b"Index reached",b"Index not met"))}
+    label(mut f,a,82,29,msg,fit(a,msg,9,7,71,false),WHITE,false,0)
+    label(mut f,a,82,39,second,fit(a,second,9,7,71,false),WHITE,false,0)
+}
+priv fn learning(mut f:[u16],a:[u8],masks:[i32],best:i32,width:i32,note:[u8],reviewing:bool) {
+    let codes=[3i32,4,2,1,0]
+    let rows=[0u8;384]
+    let used=0u64
+    let groups=0i32
+    for i in 0u64..5 {if masks[i]!=0 {groups+=1}}
+    let left=groups
+    let marked=0i32
+    let n=0i32
+    for i in 0u64..5 {
+        let action=codes[i]
+        let mask=masks[action.to_u64()]
+        if mask==0 {continue}
+        let t=[0u8;64]
+        if groups==1 {add(mut t,b"Always")}
+        else if left==1 {add(mut t,move_name(action))
+            add(mut t,b" all others")}
+        else {
+            if action!=best {add(mut t,move_name(action))
+                add(mut t,b" ")}
+            add(mut t,b"vs ")
+            dealer_words(mut t,mask)
+            if guide_tw(a,t,9)>width {
+                if action==best {put(mut t,b"Against")
+                    marked=marked | (1i32<<n)}
+                else {put(mut t,move_name(action))
+                    add(mut t,b" vs")}
+                used=push_item(mut rows,used,t)
+                n+=1
+                t[0]=0
+                dealer_words(mut t,mask)
+            }
+        }
+        if action==best {marked=marked | (1i32<<n)}
+        used=push_item(mut rows,used,t)
+        n+=1
+        left-=1
+    }
+    if n<4+yes(reviewing) && blen(note)>0 {
+        used=push_item(mut rows,used,note)
+        n+=1
+    }
+    let px=if n>=5-yes(reviewing) {9i32} else {10i32}
+    let widest=0i32
+    let ht=0i32
+    for pass in 0i32..2 {
+        widest=0
+        ht=0
+        for j in 0i32..n {
+            let at=gfx_item_at(rows,j)
+            widest=imax(widest,guide_tw(a,rows[at..rows.len()],px))
+            ht=imax(ht,guide_th(a,rows[at..rows.len()],px))
+        }
+        if px==10 && widest>width && !reviewing {px=9} else {break}
+    }
+    let x=if reviewing {8i32} else {imin(164,239-widest)}
+    let top=if reviewing {82i32} else if n>=5 {90} else if n==4 {96} else {99}
+    let pitch=if reviewing {imin(12,(38-ht)/imax(1,n-1))} else if n>=5 {9} else if n==4 {10} else {12}
+    for j in 0i32..n {
+        let c=if (marked & (1i32<<j))!=0 {GOLD} else if reviewing {MUTED} else {rgb(164,164,164)}
+        let at=gfx_item_at(rows,j)
+        guide_text(mut f,a,x,top+j*pitch,rows[at..rows.len()],px,c)
+    }
+}
+priv fn guide_play(mut f:[u16],a:[u8],s:[i32]) {
+    let h=eng_hand(s[16])
+    let pair=pair_value(s,h)
+    let up=eng_value(s[268])
+    let best=advice_for(s,up)
+    let msg=[0u8;64]
+    let secondary=rgb(164,164,164)
+    let info_y=if s[GUIDE_COUNT]!=0 {25i32} else {1i32}
+    if s[15]>1 {
+        add(mut msg,b"HAND ")
+        pair_num(mut msg,s[16]+1,b"/",s[15])
+        label(mut f,a,82,info_y,msg,9,secondary,false,0)
+        msg[0]=0
+    }
+    hand_words(mut msg,s[h+1],s[h+2],pair,false)
+    let stop=blen(msg)
+    if s[POLICY]==1 && s[GUIDE_COUNT]==2 {add(mut msg,b" TC")
+        signed(mut msg,tc(s))}
+    if stop==blen(msg) || guide_tw(a,msg,9)>75 {
+        msg[stop]=0
+        add(mut msg,b" vs ")
+        rank_text(mut msg,up,false)
+    }
+    guide_text(mut f,a,164,56,msg,9,secondary)
+    let width=if s[h]==2 {119i32} else {75i32}
+    let x=if best==4 {120i32} else {164i32}
+    let name=move_name(best)
+    label(mut f,a,x,70,name,fit(a,name,24,10,239-x,true),GOLD,true,0)
+    let masks=[0i32;5]
+    let blocked=false
+    for d in 2i32..12 {
+        let j=advice_for(s,d).to_u64()
+        masks[j]=masks[j] | (1i32<<(d-2))
+        if pair!=0 && (eng_legal(s)&8)==0 && eng_split_chart(pair,d,s[31]==1,s[33]!=0,s[32]!=0) {blocked=true}
+    }
+    learning(mut f,a,masks,best,width,ch(blocked,b"NO SPLIT",ch(s[31]==1 && s[POLICY]==1,b"1D: BASIC ONLY",b"")),false)
+    if s[h]>6 {put(mut msg,b"TOTAL ")
+        num(mut msg,s[h+1])
+        label(mut f,a,82,info_y+13*yes(s[15]>1),msg,10,WHITE,false,0)}
+}
+priv fn reason(id:i32)->[u8] {
+    if id>=100 {return dev_why(id-100)}
+    match id {
+        0=>b"Only this permitted fallback is available.",
+        1=>b"Doubling is unavailable; keep this strong soft hand.",
+        2=>b"Doubling is unavailable; take another card.",
+        3=>b"H17: surrender eights against an ace.",
+        4=>b"H17: surrender hard 17 against an ace.",
+        5=>b"Late surrender limits this weak hand's loss.",
+        6=>b"Split aces into two stronger starting hands.",
+        7=>b"Split eights; avoid playing a hard 16.",
+        8=>b"DAS makes splitting fours best against 5 or 6.",
+        9=>b"Split nines against 2-6, 8 or 9.",
+        10=>b"Split this pair against the dealer's upcard.",
+        11=>b"If aces cannot split, double against 6.",
+        12=>b"Double soft 13 or 14 against 5 or 6.",
+        13=>b"Double soft 15 or 16 against 4-6.",
+        14=>b"Double soft 17 against 3-6.",
+        15=>b"Double soft 18 against this dealer upcard.",
+        16=>b"Keep soft 18 against this dealer upcard.",
+        17=>b"Hit soft 18 against 9, 10 or ace.",
+        18=>b"H17: double soft 19 against 6.",
+        19=>b"Keep this strong soft total.",
+        20=>b"A soft hand can improve without an immediate bust.",
+        21=>b"Double 9 against 3-6.",
+        22=>b"Double 10 against 2-9.",
+        23=>b"Double 11 against this dealer upcard.",
+        24=>b"Keep a hard total of 17 or more.",
+        25=>b"Stand on 12 against 4-6.",
+        26=>b"Hit 12 outside the dealer's 4-6 range.",
+        27=>b"Stand on 13-16 against the dealer's 2-6.",
+        28=>b"Without surrender or splitting, hit this weak total.",
+        29=>b"Take another card on this low hard total.",
+        30=>b"Single deck: surrender 7,7 against ten; otherwise stand.",
+        31=>b"Single deck H17: surrender 7,7 against ace.",
+        32=>b"Split this pair using the single-deck rule chart.",
+        33=>b"Single-deck late surrender limits this hand's loss.",
+        34=>b"Single deck: double this soft hand; otherwise hit.",
+        35=>b"Single deck: double this soft hand; otherwise stand.",
+        36=>b"Single deck: keep this soft total.",
+        37=>b"Single deck S17: stand soft 18 against ace.",
+        38=>b"Single deck: hit this soft hand.",
+        39=>b"Single deck: double this hard total; otherwise hit.",
+        40=>b"Single deck: stand on this hard total.",
+        41=>b"Single deck: hit this hard total.",
+        42=>b"1 deck uses basic strategy; BJA 2018 shoe indices are unavailable.",
+        43=>b"Hi-Lo insurance: take at TC+3 or above when affordable.",
+        44=>b"Basic strategy declines insurance and even money.",
+        45=>b"Hi-Lo insurance index unavailable. Basic strategy declines.",
+        _=>b""
+    }
+}

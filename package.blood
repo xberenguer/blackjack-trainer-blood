@@ -1,0 +1,10 @@
+Package {
+    name: "trainer"
+    entry: "trainer.main"
+    toolchain: "0.0.22"
+    src: "src"
+    caps: []
+    ffi: Ffi {
+        symbols: ["bj_boot", "bj_step", "bj_draw", "bj_colors", "bj_focus"]
+    }
+}

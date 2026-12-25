@@ -1,0 +1,325 @@
+namespace trainer
+
+// Replay consecutive groups of checkpoints using the same seeds. This
+// trades time for SRAM and keeps percentiles exact with up to 1024 sessions.
+priv const ST_FROM:u64=20506
+priv const ST_TO:u64=20507
+priv const ST_SO_FAR:u64=20508
+priv const ST_PASS:u64=20509
+priv const ST_REFRESH:u64=20511
+priv const ST_BATCH:u64=20513
+priv const ST_SUMMARIZE:u64=20514
+priv const ST_STOP:u64=20515
+priv const ST_VALID:u64=20516
+priv const ST_SAMPLE:u64=20517
+priv const ST_ACT_HI:u64=20518
+// One double per custom point. Keep the unrounded estimate for its interval.
+priv const ST_STANDARD_ERRORS:u64=5508
+priv const ST_LAST_ROUNDS:u64=4290
+priv const ST_STOPPED:u64=4291
+
+// ST_STOP: 1 cancel after replay, 2 publish then continue, 3 periodic
+// endpoint update, 4 restore endpoint samples after an explicit publish.
+priv const ST_COHORT:u64=4292
+priv const ST_REPORT_LO:u64=4293
+priv const ST_REPORT_HI:u64=4294
+priv const ST_REPORT_STOPPED:u64=4295
+priv const ST_SUSPENDED:u64=4296
+priv const ST_UNFINISHED:u64=4297
+
+priv fn st_completed(s:[i32])->i32 {
+    if s[ST_STOP]==4 {s[ST_COHORT]}
+    else if s[ST_TO]==s[ST_COUNT]-1 {s[ST_DONE]} else {s[ST_SAMPLE]}
+}
+priv fn st_stride(s:[i32])->i32 {
+    if s[ST_TO]<s[ST_COUNT]-1 && s[ST_COHORT]>0 {s[ST_COHORT]}
+    else {s[ST_SIM+12]}
+}
+
+@overflow(wrap)
+priv fn st_seed(master:u64,index:i32)->u64 {
+    let n=master+(index.to_u64()+1)*0x9e3779b97f4a7c15u64
+    let x=(n ^ (n>>30))*0xbf58476d1ce4e5b9u64
+    let y=(x ^ (x>>27))*0x94d049bb133111ebu64
+    y ^ (y>>31)
+}
+priv fn st_new(mut game:[i32])->bool {
+    let seed=st_seed((game[4110].to_u32().to_u64()<<32) | game[4109].to_u32().to_u64(),game[4115])
+    let profile=game[4112]
+    let rule=if profile>1 {profile+1} else {profile}
+    let decks=game[4111]
+    let lo=game[4099]*100
+    let hi=game[4100]*100
+    let cut=game[4107]
+    if !eng_new(mut game,eng_low(seed),eng_high(seed),rule,decks,lo,hi,cut) {return false}
+    game[1]=game[4097]*100
+    game[2]=game[1]
+    true
+}
+priv fn st_play(mut game:[i32])->bool {
+    let phase=game[0]
+    if phase==0 {
+        let index=eng_bound(mut game,17)
+        let pos=eng_cut_position(game,index)
+        return eng_cut(mut game,pos)
+    }
+    if phase==4 {return eng_dealer(mut game)}
+    if eng_between(game) && eng_needs_shuffle(game) {return eng_shuffle(mut game)}
+    let plan=game[4113]
+    if plan!=0 {
+        let running=0i32
+        for k in 0u64..(game[31]*52).to_u64() {
+            if game[3584+k]!=0 {running+=tag_value(k.to_i32())}
+        }
+        game[RUNNING]=running
+    }
+    if eng_between(game) {
+        let mult=if plan==2 {game[4101+clamp_i(tc(game),0,4).to_u64()]} else {1i32}
+        let wanted=game[4098]*100*mult
+        let chip=game[4106]*100
+        let amount=imin(game[1],clamp_i(wanted,game[37],game[38]))/chip*chip
+        return eng_bet(mut game,amount) && eng_deal(mut game)
+    }
+    if phase==2 {return eng_insure(mut game,plan!=0 && game[31]!=1 && tc(game)>=3 && game[1]>=game[315]/2)}
+    if phase!=3 {return false}
+    let action=eng_advice(game)
+    if plan!=0 {
+        // The advice routine reads POLICY. Its location in the private engine
+        // slice overlaps a ramp multiplier, so restore it before the next bet.
+        let save=game[POLICY]
+        game[POLICY]=1
+        action=advice_for(game,eng_value(game[268]))
+        game[POLICY]=save
+    }
+    eng_act(mut game,action)
+}
+priv fn st_batch(mut s:[i32]) {
+    s[ST_FROM]=imax(0,s[ST_TO]+1-1024/st_stride(s))
+    s[ST_BATCH]=s[ST_TO]-s[ST_FROM]+1
+    s[ST_DONE]=0
+    s[ST_PASS]=0
+    s[ST_SUMMARIZE]=0
+}
+priv fn st_begin(mut s:[i32],replay:bool) {
+    let a=ST_CONFIG
+    let step=s[a+10]
+    if s[a+15]==1 && s[a+11]<4 {s[ST_ERROR]=1}
+    else if s[a+3]>s[a+4] {s[ST_ERROR]=2}
+    else if s[a+2]<s[a+3] || s[a+2]>s[a+4] {s[ST_ERROR]=3}
+    else if step<5 || s[a+2]%step!=0 || s[a+3]%step!=0 || s[a+4]%step!=0 {s[ST_ERROR]=4}
+    if !replay && s[ST_ERROR]!=0 {return}
+    let selected=if replay {st_round(s,s[ST_POS])} else {0i32}
+    let first=if replay {st_round(s,s[ST_LEFT])} else {0i32}
+    let last=if replay {st_round(s,s[ST_RIGHT])} else {s[a]}
+    if !replay {
+        for i in 0u64..18 {s[ST_SIM+i]=s[ST_CONFIG+i]}
+    }
+    s[ST_FIRST]=first
+    s[ST_LAST]=last
+    s[ST_COUNT]=imin(129,last-first+1)
+    s[STUDY_IDX]= -1
+    s[ST_TO]=s[ST_COUNT]-1
+    s[ST_VALID]=s[ST_COUNT]
+    s[ST_SAMPLE]=0
+    s[ST_STOP]=0
+    s[ST_COHORT]=0
+    s[ST_SUSPENDED]=0
+    s[ST_UNFINISHED]=0
+    s[ST_LAST_ROUNDS]=0
+    s[ST_STOPPED]=0
+    s[ST_PROGRESS]=1
+    s[ST_ACTUAL]=0
+    s[ST_ACT_HI]=0
+    s[ST_AHEAD]=0
+    s[ST_SE]=0
+    s[ST_ORIGIN]=0
+    s[ST_INSPECT]=1
+    s[ST_REFRESH]=s[NOW]
+    s[PAUSED]=0
+    st_batch(mut s)
+    st_viewport(mut s)
+    if replay {st_go_to(mut s,selected)}
+    st_detail(mut s,3,0)
+}
+priv fn st_quantile(s:[i32],base:u64,n:i32,p:i32)->i32 {
+    let rank=(n-1)*p
+    let lo=base+(rank/100).to_u64()
+    let x=s[lo].to_i64()
+    let y=if rank%100==0 {x} else {s[lo+1].to_i64()}
+    st_even(100*x+(y-x)*(rank%100).to_i64(),100)
+}
+priv fn st_summarize(mut s:[i32],index:i32) {
+    let base=ST_END+((index-s[ST_FROM])*st_stride(s)).to_u64()
+    let n=s[ST_DONE]
+    if n==0 {return}
+    let below=0i32
+    let ahead=0i32
+    let sum=0i64
+    for j in 0u64..n.to_u64() {
+        let v=s[base+j]
+        sum+=v.to_i64()
+        below+=yes(v<s[ST_SIM+3]*100)
+        ahead+=yes(v>s[ST_SIM+1]*100)
+    }
+    let p=ST_CURVE+index.to_u64()*7
+    s[p]=st_quantile(s,base,n,10)
+    s[p+1]=st_quantile(s,base,n,25)
+    s[p+2]=st_quantile(s,base,n,50)
+    s[p+3]=st_quantile(s,base,n,75)
+    s[p+4]=st_quantile(s,base,n,90)
+    s[p+5]=st_even(sum,n.to_i64())
+    s[p+6]=below
+    let error=0.0f64
+    if n>1 {
+        // Subtract a central value first to retain differences between large,
+        // nearly equal balances without a wide integer accumulator.
+        let size=n.to_f64()
+        let center=s[p+5]
+        let offset=(sum-center.to_i64()*n.to_i64()).to_f64()
+        let squares=0.0f64
+        for j in 0u64..n.to_u64() {
+            let diff=(s[base+j]-center).to_f64()
+            squares+=diff*diff
+        }
+        let variance=(size*squares-offset*offset)/(size*size*(size-1.0))
+        if variance>0.0 {
+            error=f64.from_bits((variance.to_bits()>>1)+0x1ff8000000000000u64)
+            for _ in 0i32..8 {error=(error+variance/error)*0.5}
+        }
+    }
+    session_store(mut s,ST_STANDARD_ERRORS+2*index.to_u64(),error)
+    if index==s[ST_COUNT]-1 {
+        s[ST_SAMPLE]=n
+        s[ST_REPORT_LO]=s[ST_ACTUAL]
+        s[ST_REPORT_HI]=s[ST_ACT_HI]
+        s[ST_REPORT_STOPPED]=s[ST_STOPPED]
+        s[ST_AHEAD]=ahead
+        s[ST_SE]=error.to_i32()
+    }
+}
+priv fn st_stop(mut s:[i32],finish:bool) {
+    if finish {s[PAUSED]=0}
+    if s[ST_STOP]==4 {
+        if finish {s[ST_PROGRESS]=3}
+        return
+    }
+    if s[ST_TO]<s[ST_COUNT]-1 || s[ST_STOP]==2 || s[ST_STOP]==1 {
+        if finish {s[ST_STOP]=1}
+        return
+    }
+    if s[ST_DONE]==0 {
+        if finish {s[ST_PROGRESS]=3}
+        return
+    }
+    // Freeze the completed prefix before reusing the sample workspace.
+    s[ST_SUSPENDED]=if s[ST_PASS]!=0 {s[ST_ENGINE+9]} else {s[ST_LAST_ROUNDS]}
+    s[ST_UNFINISHED]=if s[ST_PASS]!=0 {s[ST_ENGINE+9]} else {0i32}
+    s[ST_COHORT]=s[ST_DONE]
+    s[ST_SUMMARIZE]=s[ST_BATCH]
+    s[ST_STOP]=if finish {1} else {2}
+}
+// Engine words 43..127 and 4000..4095 are reserved across reshuffles.
+// Keep an unfinished session separate from publishable samples.
+priv fn st_pending(k:i32)->u64 {
+    ST_ENGINE+(if k<96 {4000+k} else {43+k-96}).to_u64()
+}
+priv fn st_work(mut s:[i32])->bool {
+    if s[ST_SUMMARIZE]>0 {
+        s[ST_SUMMARIZE]-=1
+        let idx=s[ST_FROM]+s[ST_SUMMARIZE]
+        st_summarize(mut s,idx)
+        s[ST_VALID]=idx
+        if s[ST_SUMMARIZE]==0 {
+            if s[ST_STOP]==3 {s[ST_STOP]=0}
+            else if s[ST_FROM]!=0 {
+                s[ST_TO]=s[ST_FROM]-1
+                st_batch(mut s)
+            } else if s[ST_STOP]==1 {s[ST_PROGRESS]=3
+                s[PAUSED]=0}
+            else if s[ST_STOP]!=2 || s[ST_COHORT]==s[ST_SIM+12] {s[ST_PROGRESS]=2}
+            else if s[ST_TO]==s[ST_COUNT]-1 {
+                s[ST_STOP]=0
+                s[ST_COHORT]=0
+            } else {
+                // Restore sorted endpoint samples with the same deterministic
+                // seeds. Never add these sessions to the live counters twice.
+                s[ST_TO]=s[ST_COUNT]-1
+                s[ST_STOP]=4
+                st_batch(mut s)
+            }
+        }
+        return true
+    }
+    if s[ST_PASS]==0 {
+        if !st_new(mut s[16384..21504]) {s[ST_PROGRESS]=4
+            return true}
+        s[ST_PASS]=1
+        s[ST_SO_FAR]=s[ST_FROM]
+    }
+    // A zoomed replay still reports totals over the original full horizon.
+    let final_batch=s[ST_TO]==s[ST_COUNT]-1
+    let target=if s[ST_SO_FAR]>s[ST_TO] {s[ST_SIM]} else {st_round(s,s[ST_SO_FAR])}
+    let play=s[ST_ENGINE+1]>=s[ST_ENGINE+37] || !eng_between(s[16384..20580])
+    if s[ST_ENGINE+9]<target && play {
+        if !st_play(mut s[16384..21504]) {
+            s[ST_PROGRESS]=4
+            return true
+        }
+        return false
+    }
+    if s[ST_SO_FAR]<=s[ST_TO] {
+        s[st_pending(s[ST_SO_FAR]-s[ST_FROM])]=s[ST_ENGINE+1]
+        s[ST_SO_FAR]+=1
+        if final_batch && s[ST_SO_FAR]>s[ST_TO] && play && s[ST_ENGINE+9]<s[ST_SIM] {return false}
+    }
+    if s[ST_SO_FAR]>s[ST_TO] {
+        for k in 0i32..s[ST_BATCH] {
+            let base=ST_END+(k*st_stride(s)).to_u64()
+            let value=s[st_pending(k)]
+            let place=base+s[ST_DONE].to_u64()
+            while place>base && value<s[place-1] {
+                s[place]=s[place-1]
+                place-=1
+            }
+            s[place]=value
+        }
+        s[ST_DONE]+=1
+        s[ST_PASS]=0
+        if s[ST_STOP]==4 {
+            if s[ST_DONE]>=s[ST_COHORT] {
+                s[ST_STOP]=0
+                s[ST_COHORT]=0
+            }
+            return false
+        }
+        if final_batch {
+            s[ST_LAST_ROUNDS]=s[ST_ENGINE+9]
+            s[ST_STOPPED]+=yes(s[ST_ENGINE+1]<s[ST_ENGINE+37])
+            let n=s[ST_ACTUAL].to_u32().to_u64()+(s[ST_ACT_HI].to_u32().to_u64()<<32)+s[ST_ENGINE+9].to_u64()
+            s[ST_ACTUAL]=eng_low(n)
+            s[ST_ACT_HI]=eng_high(n)
+        }
+        if s[ST_DONE]>=st_stride(s) {s[ST_SUMMARIZE]=s[ST_BATCH]}
+        // Keep a requested full graph intact until the next full report.
+        else if final_batch && s[ST_DONE]%16==0 && (s[ST_VALID]!=0 || s[ST_FROM]==0) {
+            s[ST_STOP]=3
+            s[ST_SUMMARIZE]=s[ST_BATCH]
+        }
+    }
+    false
+}
+priv fn study_tick(mut s:[i32])->bool {
+    if s[ST_PROGRESS]!=1 {return false}
+    let ordered=s[ST_STOP]==1 || s[ST_STOP]==2
+    if s[PAUSED]!=0 && s[ST_SUMMARIZE]==0 && !ordered {return false}
+    if (s[VIEW]==V_LONG_RUN_EV_DETAILS && s[ST_DETAIL]==5) || s[ST_ORIGIN]>1 {return false}
+    let refresh=for _ in 0i32..12 {
+        if st_work(mut s) {break true}
+    } else {false}
+    if refresh && s[VIEW]==V_LONG_RUN_EV_SETUP {st_normalize(mut s)}
+    if s[NOW]-s[ST_REFRESH]>=200 || s[ST_PROGRESS]!=1 {
+        s[ST_REFRESH]=s[NOW]
+        return true
+    }
+    refresh && s[ST_SUMMARIZE]==0
+}

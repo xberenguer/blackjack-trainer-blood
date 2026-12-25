@@ -1,0 +1,231 @@
+namespace trainer
+
+priv fn st_plot()->u16 {rgb(14,23,34)}
+priv fn st_axis(mut buf:[u8],v:i32) {
+    let n=v
+    if n<0 {n= -n
+        add(mut buf,b"-")}
+    add(mut buf,b"$")
+    let step=if n>=100000000 {100000000i32} else if n>=100000 {100000i32} else {100i32}
+    num(mut buf,n/step)
+    if step>100 {
+        let tenth=n%step*10/step
+        if tenth!=0 {add(mut buf,b".")
+            digit(mut buf,tenth)}
+        add(mut buf,if step==100000 {b"k"} else {b"M"})
+    }
+}
+priv fn st_tag(mut f:[u16],a:[u8],cx:i32,y:i32,msg:[u8],bold:bool,size:i32) {
+    let pad=if size==8 {4i32} else if y==34 && cx==120 {8i32} else {6i32}
+    let w=tw(a,msg,size,bold)+pad
+    let x=if cx==120 {cx-w%2} else {cx}
+    rect(mut f,x-w/2,y,w,size+2,st_plot())
+    label(mut f,a,x,y,msg,size,if bold {st_white()} else {st_muted()},bold,1)
+}
+priv fn st_coord(n:i32,lo:i32,hi:i32,width:i32)->i32 {
+    if hi<=lo {return 0}
+    ((clamp_i(n,lo,hi).to_i64()-lo.to_i64())*width.to_i64()/(hi.to_i64()-lo.to_i64())).to_i32()
+}
+priv fn st_stripe(mut f:[u16],x:i32,y1:i32,y2:i32,t:u16) {
+    rect(mut f,x,imin(y1,y2),1,imax(y1,y2)-imin(y1,y2)+1,t)
+}
+priv fn st_shape(mut f:[u16],xy:[i32],first:i32,last:i32,k:i32,t:u16) {
+    for i in first..last+1 {
+        let p=imax(first,i-1).to_u64()*7
+        let q=i.to_u64()*7
+        let x0=xy[p+6]
+        let x1=xy[q+6]
+        let span=imax(1,x1-x0)
+        let col=k.to_u64()
+        let y0=xy[p+col]
+        let y1=xy[q+col]
+        let prev=y0
+        for x in x0..x1+1 {
+            let y=y0+(y1-y0)*(x-x0)/span
+            if k<2 {
+                let high=4-col
+                let top=xy[p+high]+(xy[q+high]-xy[p+high])*(x-x0)/span
+                st_stripe(mut f,x,y,top,t)
+            } else if k!=2 || (x-8)%7<4 {st_stripe(mut f,x,y,prev,t)}
+            prev=y
+        }
+    }
+}
+priv fn st_clipped(mut f:[u16],a:[u8],y:i32,msg:[u8]) {
+    let width=tw(a,msg,9,true)+8
+    let x=8+(224-width)/2
+    rect(mut f,x,y,width,11,st_plot())
+    label(mut f,a,x+width/2,y,msg,9,rgb(255,141,107),true,1)
+}
+priv fn st_chart(mut f:[u16],a:[u8],mut s:[i32],values:[i32]) {
+    fill(mut f,st_bg())
+    let idx=s[STUDY_IDX]
+    let paired=idx>=675
+    let story=s[ST_DETAIL]==5 && s[VIEW]==V_LONG_RUN_EV_DETAILS
+    let live=idx<0
+    let browse=!live && s[ST_INSPECT]==0
+    let first=if live {imax(s[ST_LEFT],s[ST_VALID])} else if browse {0i32} else {s[ST_LEFT]}
+    let last=if browse {50i32} else {s[ST_RIGHT]}
+    if first>last {
+        let wait:[u8]=if s[ST_PROGRESS]==1 {b"Preparing the simulation..."} else {b"NO RESULTS YET"}
+        st_text(mut f,a,120,51,wait,14,st_white(),true,224)
+        st_text(mut f,a,120,117,b"HOLD BLUE: MENU",10,st_muted(),false,224)
+        return
+    }
+    let pos=if browse {50i32} else {clamp_i(s[ST_POS],first,last)}
+    let point=pos.to_u64()*7
+    let start=if live {s[ST_SIM+1]*100} else {st_start(idx)}
+    let count=if live {s[ST_SAMPLE]} else {st_total(idx)}
+    let delta=if paired && !story {start} else {0i32}
+    let buf=[0u8;96]
+    let avg=[0u8;48]
+    let med=[0u8;48]
+    let plan=if live {s[ST_SIM+17]} else {st_plan(idx)}
+    let title:[u8]=if paired {if start==100000 {b"Start $1,000"} else {b"Start $10,000"}} else {st_plan_label(plan)}
+    st_text(mut f,a,63,1,title,11,st_white(),true,110)
+    if browse {st_group(mut buf,st_limit(idx).to_u64())
+        add(mut buf,b" rounds")}
+    else {put(mut buf,b"At round ")
+        st_group(mut buf,st_round(s,pos).to_u64())}
+    st_text(mut f,a,180,2,buf,10,st_muted(),false,109)
+    put(mut avg,b"Avg ")
+    put(mut med,b"Med ")
+    if paired && !story && values[point+5]>delta {add(mut avg,b"+")}
+    if paired && !story && values[point+2]>delta {add(mut med,b"+")}
+    st_cash(mut avg,values[point+5]-delta)
+    st_cash(mut med,values[point+2]-delta)
+    let size=11i32
+    if tw(a,avg,size,true)+tw(a,med,size,true)+14>224 {size=10}
+    let aw=tw(a,avg,size,true)
+    let mw=tw(a,med,size,true)
+    let left=8+(224-aw-mw-14)/2
+    let top=31i32
+    if left>=8 {
+        label(mut f,a,left+(aw+1)/2,17,avg,size,st_gold(),true,1)
+        label(mut f,a,left+aw+14+(mw+1)/2,17,med,size,st_blue(),true,1)
+    } else {
+        top=39
+        st_text(mut f,a,120,14,avg,10,st_gold(),true,224)
+        st_text(mut f,a,120,26,med,10,st_blue(),true,224)
+    }
+    let low=values[point+5]-delta
+    let high=low
+    for i in first..last+1 {
+        let p=i.to_u64()*7
+        low=imin(low,imin(values[p+2],values[p+5])-delta)
+        high=imax(high,imax(values[p+2],values[p+5])-delta)
+        if s[ST_SCALE]!=1 && s[ST_BANDS]!=0 {
+            low=imin(low,values[p]-delta)
+            high=imax(high,values[p+4]-delta)
+        }
+    }
+    if paired && s[ST_SCALE]==0 {
+        low=if idx<677 {-152350} else {-204875}
+        high=if idx<677 {302825} else {1498775}
+    }
+    if story {low=0
+        high=2498775}
+    let nonnegative=low>=0
+    if low==high {let pad=imax(100,imax(high,-high)/20)
+        low-=pad
+        high+=pad}
+    let margin=imax(1,(high-low)/20)
+    low=if nonnegative {imax(0,low-margin)} else {low-margin}
+    high+=margin
+    if s[ST_SCALE]>=2 {low=s[ST_LAST_LOW]
+        high=s[ST_LAST_HIGH]}
+    if !story {
+        s[ST_LAST_LOW]=low
+        s[ST_LAST_HIGH]=high
+        if s[ST_SCALE]==1 {s[ST_SCALE]=2}
+    }
+    rect(mut f,8,top,224,106-top,st_plot())
+    let xy=[0i32;903]
+    let start_round=st_round(s,first)
+    let end_round=st_round(s,last)
+    let clipped_high=false
+    let clipped_low=false
+    for i in first..last+1 {
+        let p=i.to_u64()*7
+        for k in 0u64..6 {
+            let value=values[p+k]-delta
+            xy[p+k]=105-st_coord(value,low,high,105-top)
+            if k==2 || k==5 || s[ST_BANDS]!=0 {
+                if value>high {clipped_high=true}
+                if value<low {clipped_low=true}
+            }
+        }
+        xy[p+6]=8+st_coord(st_round(s,i),start_round,end_round,223)
+    }
+    if s[ST_BANDS]>0 {st_shape(mut f,xy,first,last,0,rgb(30,49,69))}
+    if s[ST_BANDS]>1 {st_shape(mut f,xy,first,last,1,rgb(44,73,102))}
+    if start-delta>=low && start-delta<=high {
+        let baseline=105-st_coord(start-delta,low,high,105-top)
+        for x in 8i32..232 {if (x-8)%8<4 {pixel(mut f,x,baseline,rgb(85,101,117))}}
+    }
+    let cursor=xy[point+6]
+    for y in top..106 {if (y-top)%5<2 {pixel(mut f,cursor,y,rgb(151,163,176))}}
+    for i in first..last+1 {
+        st_shape(mut f,xy,imax(first,i-1),i,5,st_gold())
+        st_shape(mut f,xy,imax(first,i-1),i,2,st_blue())
+    }
+    for j in 0i32..2 {
+        let k=if j==0 {5u64} else {2u64}
+        let v=values[point+k]-delta
+        let half=2-j
+        if v>=low && v<=high {
+            let y=xy[point+k]
+            let x0=imax(8,cursor-half)
+            let y0=imax(top,y-half)
+            rect(mut f,x0,y0,imin(231,cursor+half)-x0+1,imin(105,y+half)-y0+1,if j==0 {st_gold()} else {st_blue()})
+        }
+        buf[0]=0
+        st_axis(mut buf,if j==0 {high} else {low})
+        st_tag(mut f,a,230-(tw(a,buf,9,false)+7)/2,if j==0 {top+3} else {95},buf,false,9)
+    }
+    let balance:[u8]=if paired && !story {b"Gain/loss"} else {b"Balance"}
+    st_tag(mut f,a,14+tw(a,balance,9,false)/2,top+3,balance,false,9)
+    let source:[u8]=if live {b"YOUR RUN "} else if !browse {b"POINTS "} else if paired {b"PAIRED "} else {b"EXAMPLES "}
+    put(mut buf,source)
+    st_group(mut buf,count.to_u64())
+    if count==1 {add(mut buf,b" session")} else {add(mut buf,b" sessions")}
+    st_tag(mut f,a,120,top+3,buf,false,9)
+    buf[0]=0
+    if paired {
+        put(mut buf,b"Hi-Lo $5-$60 / Below $5: ")
+        let tenths=values[point+6]*1000/count
+        num(mut buf,tenths/10)
+        if tenths%10!=0 {add(mut buf,b".")
+            digit(mut buf,tenths%10)}
+        add(mut buf,b"%")
+    } else {
+        num(mut buf,if live {s[ST_SIM+15]} else {st_decks(idx)})
+        add(mut buf,b"D / ")
+        st_cash(mut buf,if live {s[ST_SIM+2]*100} else {st_unit(idx)})
+        add(mut buf,b" unit / ")
+        st_cash(mut buf,start)
+        add(mut buf,b" start")
+    }
+    st_tag(mut f,a,120,top+14,buf,paired,9)
+    let scale:[u8]=if s[ST_SCALE]==3 {b"LOCKED"} else if s[ST_SCALE]!=0 {b"MANUAL"} else if paired {b"SAME SCALE"} else {b"AUTO"}
+    st_tag(mut f,a,13+tw(a,scale,8,false)/2,96,scale,false,8)
+    if clipped_high {st_clipped(mut f,a,top+27,b"Above view")}
+    if clipped_low {st_clipped(mut f,a,95,b"Below view")}
+    buf[0]=0
+    st_group(mut buf,start_round.to_u64())
+    label(mut f,a,8+(tw(a,buf,9,false)+1)/2,108,buf,9,st_muted(),false,1)
+    buf[0]=0
+    st_group(mut buf,end_round.to_u64())
+    label(mut f,a,232-(tw(a,buf,9,false)+1)/2,108,buf,9,st_muted(),false,1)
+    let limit=if live {s[ST_SIM]} else {st_limit(idx)}
+    let x0=44+st_coord(start_round,0,limit,151)
+    let x1=44+st_coord(end_round,0,limit,151)
+    rect(mut f,44,117,152,2,rgb(85,101,117))
+    rect(mut f,x0,117,imax(2,x1-x0+1),2,st_white())
+    rect(mut f,44+st_coord(st_round(s,pos),0,limit,151),116,1,4,st_gold())
+    if story {return}
+    let hint:[u8]=if browse {b"GREY NEXT GRAPH  BLUE SETUP"} else {b"GREY NEXT ROUND  BLUE PREV ROUND"}
+    label(mut f,a,120,120,hint,8,st_muted(),false,1)
+    let action:[u8]=match s[ST_GRAPH] {SM_COMPARE=>b"HOLD BLUE: COMPARE",SM_EXPLORE=>b"HOLD BLUE: EXPLORE",_=>b"HOLD BLUE: MENU"}
+    label(mut f,a,120,128,action,8,st_muted(),false,1)
+}

@@ -1,0 +1,111 @@
+namespace trainer
+
+// Index = horizon * 135 + scenario * 3 + plan. Four paired reports
+// follow the 675 combinations. Negative means a run of the live engine.
+priv const ST_BANK:u64=2374384
+priv const ST_CURVE:u64=20580
+priv const ST_END:u64=4400
+priv fn st_horizon(index:i32)->i32 {
+    if index>=675 {2+(index-675)/2} else {index/135}
+}
+priv fn st_scenario(index:i32)->i32 {
+    if index>=675 {3} else {index%135/3}
+}
+priv fn st_limit(index:i32)->i32 {
+    match st_horizon(index) {0=>100,1=>1000,2=>10000,3=>100000,_=>1000000}
+}
+priv fn st_start(index:i32)->i32 { if index==676 || index==678 {1000000} else {100000} }
+priv fn st_total(index:i32)->i32 {
+    if index<675 && st_scenario(index)<9 && st_horizon(index)<3 {10000} else {1000}
+}
+priv fn st_unit(index:i32)->i32 { match st_scenario(index)%3 {0=>500,1=>1000,_=>2500} }
+priv fn st_decks(index:i32)->i32 { deck(st_scenario(index)/3%3) }
+priv fn st_plan(index:i32)->i32 { if index>=675 {2} else {index%3} }
+priv fn st_plan_label(plan:i32)->[u8] {
+    match plan {0=>b"Basic flat",1=>b"Hi-Lo flat",_=>b"Hi-Lo counted bets"}
+}
+priv fn st_checkpoint(idx:i32,i:i32)->i32 {
+    if idx>=675 {return i}
+    let n=st_limit(idx)*i/50
+    if st_scenario(idx)<9 && st_horizon(idx)>=3 {
+        if n<=100000 {return 141+n/2000}
+        return 186+n/20000
+    }
+    if n<=100 {n/2} else if n<=1000 {45+n/20}
+    else if n<=10000 {90+n/200} else if n<=100000 {135+n/2000} else {180+n/20000}
+}
+priv fn st_even(value:i64,d:i64)->i32 {
+    let q=value/d
+    let rem=value%d
+    if rem<0 {rem= -rem}
+    if 2*rem>d || (2*rem==d && q%2!=0) {
+        if value<0 {q-=1} else {q+=1}
+    }
+    q.to_i32()
+}
+// Each field independently stores delta zigzags and repeated runs. Decode
+// only the 51 checkpoints for the selected horizon, into caller-owned RAM.
+priv fn st_decode(mut out:[i32],a:[u8],idx:i32)->bool {
+    if idx<0 || idx>=679 || a.len()!=2547997 || out.len()<360 {return false}
+    let paired=idx>=675
+    let curve=if paired {idx-675} else {idx%135}
+    let shape=st_scenario(idx)/9
+    let points=if paired {51i32} else if shape==0 {237i32} else {231i32}
+    let record=if paired {curve} else {a[ST_BANK+16+curve.to_u64()].to_i32()}
+    let offsets=ST_BANK+(if paired {171619u64} else {151u64})+record.to_u64()*4
+    let payload=ST_BANK+(if paired {171639u64} else {11435u64})
+    let p=payload+gfx_i32(a,offsets).to_u64()
+    let end=payload+gfx_i32(a,offsets+4).to_u64()
+    if p>=end || end>a.len() {return false}
+    let gcd=st_unit(idx)/(if shape==4 {10i32} else {2i32})
+    let initial=st_start(idx)
+    let which=[0i32;51]
+    for j in 0u64..51 {which[j]=st_checkpoint(idx,j.to_i32())}
+    for field in 0u64..7 {
+        let at=0i32
+        let picked=0u64
+        let value=0i32
+        let repeating=false
+        while at<points {
+            let token=0i32
+            let shift=0i32
+            while true {
+                if p>=end || shift>28 {return false}
+                let byte=a[p].to_i32()
+                p+=1
+                token=token | ((byte&127)<<shift)
+                if byte<128 {break}
+                shift+=7
+            }
+            if repeating {
+                if token<=0 || token>points-at {return false}
+                at+=token
+                repeating=false
+            } else if token==0 {
+                repeating=true
+                continue
+            } else {
+                let zig=token-1
+                value+=(zig>>1) ^ (-(zig&1))
+                at+=1
+            }
+            while picked<51 && which[picked]<at {
+                let v=value
+                if field<5 {
+                    let divisor=if field==2 {2i64} else if field==0 || field==4 {10i64} else {4i64}
+                    v=initial+st_even(value.to_i64()*gcd.to_i64(),divisor)
+                } else if paired && field==5 {v+=initial}
+                out[picked*7+field]=v
+                picked+=1
+            }
+        }
+        if picked!=51 {return false}
+    }
+    let endpoint=ST_BANK+(if paired {171563u64+curve.to_u64()*14}
+        else {635u64+(curve*5+st_horizon(idx)).to_u64()*16})
+    let ahead=endpoint+(if paired {8u64} else {10u64})
+    out[357]=gfx_i32(a,endpoint)
+    out[358]=gfx_u16(a,ahead)
+    out[359]=gfx_i32(a,ahead+2)
+    p==end
+}

@@ -1,0 +1,255 @@
+namespace trainer
+
+priv fn drill_caption(mut f:[u16],a:[u8],y:i32,msg:[u8],size:i32,color:u16) {
+    let pt=size
+    while pt>7 && tw(a,msg,pt,false)>224 {pt-=1}
+    label(mut f,a,8,y,msg,pt,color,false,0)
+}
+
+priv fn drill_action(code:i32,action:i32)->[u8] {
+    if code%32==30 {
+        if action==1 {return b"TAKE INSURANCE"}
+        return b"DECLINE INSURANCE"
+    }
+    move_name(action)
+}
+
+priv fn drill_rules(mut text:[u8],code:i32,full:bool) {
+    let profile=(code/32)%8
+    put(mut text,ch(profile==2,b"8D",b"6D"))
+    add(mut text,ch(profile==1,b" S17",b" H17"))
+    add(mut text,ch(profile==4,b" NO DAS",b" DAS"))
+    add(mut text,ch(profile==3,b" NO LS",b" LS"))
+    if full {add(mut text,ch(profile==5,b" / BJ6:5",b" / BJ3:2"))}
+}
+
+priv fn drill_threshold(mut text:[u8],code:i32) {
+    let id=code%32
+    let kind=if id==30 {0i32} else {dev(id,4)}
+    if kind==2 {put(mut text,b"RC >0 (strictly positive)")}
+    else if kind==3 {put(mut text,b"RC <0 (strictly negative)")}
+    else {
+        put(mut text,ch(kind==0,b"TC >= ",b"TC <= "))
+        signed(mut text,if id==30 {3i32} else {dev(id,5)})
+        add(mut text,b" (inclusive)")
+    }
+}
+
+// Generated ranks are displayed in the first suit, exactly as in the
+// synthetic public snapshot. Numeric card IDs start at rank two.
+priv fn drill_card(code:i32,position:i32)->i32 {
+    let id=code%32
+    if id==30 {return if position==0 {8} else {7}}
+    let t=dev(id,1)
+    if id<=2 {return 8}
+    if id<=7 {return if position==0 {12} else {t-13}}
+    if id>=8 && id<=12 && (code/32)%8!=3 {
+        if position==0 {return t-13}
+        return if position==1 {3} else {4}
+    }
+    if t>=12 {return if position==0 {8} else {t-12}}
+    if position==0 {match t {8=>1,11=>3,_=>2}}
+    else if t<=9 {3} else {4}
+}
+
+priv fn drill_question(mut f:[u16],a:[u8],s:[i32]) {
+    if s[DRILL_Q]==0 {
+        gfx_title(mut f,a,b"NO ACTIVE DRILL",b"",BG)
+        gfx_footer(mut f,a,b"BLUE: DRILLS")
+        return
+    }
+    let code=s[DRILL_Q+2]
+    let id=code%32
+    let rc=drill_rc(code)
+    let mask=drill_mask(code)
+    let text=[0u8;80]
+    drill_rules(mut text,code,false)
+    fill(mut f,BG)
+    label(mut f,a,8,1,text,13,GOLD,true,0)
+    label(mut f,a,190,3,b"DEALER",11,MUTED,false,0)
+    let cards=if mask==3 && id!=30 {3i32} else {2i32}
+    for i in 0i32..cards {
+        card(mut f,a,8+57*i,20,drill_card(code,i),false,0)
+    }
+    let up=if id==30 {11i32} else {dev(id,2)}
+    card(mut f,a,196,20,if up==11 {12i32} else {up-2},true,0)
+    put(mut text,b"RC")
+    signed(mut text,rc)
+    label(mut f,a,190,74,text,11,WHITE,false,0)
+    put(mut text,b"TC")
+    signed(mut text,rc/3)
+    label(mut f,a,190,89,text,11,WHITE,false,0)
+    let i=s[SELECTED]
+    let n=drill_count(mask)
+    let row=ch(i<n,drill_action(code,drill_pick(mask,i)),
+        ch(i==n,b"Original rules / count",ch(i==n+1,b"Show reference (assisted)",b"Cancel question")))
+    gfx_row(mut f,a,8,103,224,17,row,true,true,0)
+    gfx_footer(mut f,a,b"GREY: NEXT   BLUE: SELECT")
+}
+
+priv fn drill_context(mut f:[u16],a:[u8],s:[i32],q:u64,page:i32) {
+    let code=s[q+2]
+    let text=[0u8;112]
+    gfx_title(mut f,a,b"ORIGINAL DRILL CONTEXT",b"Synthetic public snapshot / no live shoe",BG)
+    if page==0 {
+        drill_rules(mut text,code,true)
+        drill_caption(mut f,a,34,text,11,WHITE)
+        drill_caption(mut f,a,53,b"US hole card / peek; double any2",10,MUTED)
+        drill_caption(mut f,a,72,b"Max4 hands; no resplit aces",10,MUTED)
+        drill_caption(mut f,a,91,b"Split aces:1 card; split21 pays1:1",10,MUTED)
+        drill_caption(mut f,a,108,b"Generic rules; no named-casino claim",8,MUTED)
+    } else if page==1 {
+        put(mut text,b"Given running count ")
+        signed(mut text,drill_rc(code))
+        drill_caption(mut f,a,34,text,12,WHITE)
+        drill_caption(mut f,a,55,b"Given 156 cards /52 = 3.0 decks",10,WHITE)
+        put(mut text,b"Signed truncated TC ")
+        signed(mut text,drill_rc(code)/3)
+        drill_caption(mut f,a,76,text,12,GOLD)
+        drill_caption(mut f,a,98,b"BJA2018 Hi-Lo / drop fractional part",9,MUTED)
+        drill_caption(mut f,a,110,b"No hidden/future card sequence",8,MUTED)
+    } else {
+        drill_caption(mut f,a,34,b"Original wager $5",12,WHITE)
+        drill_caption(mut f,a,55,b"Available funding $1000",12,WHITE)
+        put(mut text,b"Question #")
+        num(mut text,s[q])
+        if s[q+1]==0 {add(mut text,b" / First")}
+        else {
+            add(mut text,b" / Replay { original_token: ")
+            num(mut text,s[q+1])
+            add(mut text,b" }")
+        }
+        drill_caption(mut f,a,76,text,9,WHITE)
+        drill_caption(mut f,a,95,b"Legal actions were fixed with context",9,MUTED)
+        drill_caption(mut f,a,109,b"Help and replay keep separate scores",8,MUTED)
+    }
+}
+
+priv fn drill_reference(mut f:[u16],a:[u8],code:i32,page:i32) {
+    let text=[0u8;80]
+    gfx_title(mut f,a,b"DEVIATION REFERENCE",b"BJA2018 Hi-Lo / signed truncation",BG)
+    if page==0 {
+        drill_caption(mut f,a,34,drill_action(code,drill_best(code)),16,GOLD)
+        drill_threshold(mut text,code)
+        drill_caption(mut f,a,57,text,11,WHITE)
+        put(mut text,b"RC")
+        signed(mut text,drill_rc(code))
+        add(mut text,b" /3.0d -> TC")
+        signed(mut text,drill_rc(code)/3)
+        drill_caption(mut f,a,77,text,11,WHITE)
+        let note=ch(drill_reached(code),b"Threshold reached; respect legality",b"Threshold not reached; respect legality")
+        drill_caption(mut f,a,97,note,9,MUTED)
+        drill_caption(mut f,a,110,b"Reference before answer = assisted",8,MUTED)
+    } else {
+        put(mut text,b"Basic: ")
+        add(mut text,drill_action(code,drill_basic(code)))
+        drill_caption(mut f,a,34,text,12,WHITE)
+        put(mut text,b"Policy: ")
+        add(mut text,drill_action(code,drill_best(code)))
+        drill_caption(mut f,a,55,text,12,GOLD)
+        drill_caption(mut f,a,77,b"Surrender/pair priority and funding",10,MUTED)
+        drill_caption(mut f,a,95,b"Unavailable actions use legal fallback",9,MUTED)
+        drill_caption(mut f,a,110,b"Published index policy; not exact EV",8,MUTED)
+    }
+}
+
+priv fn drill_result(mut f:[u16],a:[u8],s:[i32],q:u64) {
+    let code=s[q+2]
+    let best=drill_best(code)
+    let answer=s[q+3]%8
+    let text=[0u8;80]
+    let title=ch(s[q+3]>=8,b"ASSISTED DRILL",ch(answer==best,b"CORRECT DRILL",b"DEVIATION MISTAKE"))
+    gfx_title(mut f,a,title,drill_name(code%32),BG)
+    put(mut text,b"You: ")
+    add(mut text,drill_action(code,answer))
+    drill_caption(mut f,a,34,text,12,WHITE)
+    put(mut text,b"Reference: ")
+    add(mut text,drill_action(code,best))
+    drill_caption(mut f,a,55,text,13,GOLD)
+    drill_threshold(mut text,code)
+    drill_caption(mut f,a,77,text,10,WHITE)
+    put(mut text,b"RC")
+    signed(mut text,drill_rc(code))
+    add(mut text,b" /3.0d / TC")
+    signed(mut text,drill_rc(code)/3)
+    drill_caption(mut f,a,95,text,10,MUTED)
+    let note=ch(s[q+1]!=0,b"Replay score; original attempt unchanged",b"First submitted answer retained")
+    drill_caption(mut f,a,110,note,8,MUTED)
+}
+
+priv fn drill_accuracy(mut f:[u16],a:[u8],s:[i32]) {
+    let page=s[PAGE]
+    let index=if page<2 {31i32} else {imin(30,page-2)}
+    let p=drill_stats_base(index,page==1)
+    let subtitle=ch(page==0,b"Original first attempts / all targets",
+        ch(page==1,b"Replays only / originals unchanged",drill_name(index)))
+    gfx_title(mut f,a,b"DEVIATION ACCURACY",subtitle,BG)
+    let text=[0u8;64]
+    put(mut text,b"Correct ")
+    pair_num(mut text,s[p+1],b" /",s[p+1]+s[p+2])
+    drill_caption(mut f,a,34,text,13,GOLD)
+    put(mut text,b"Errors ")
+    num(mut text,s[p+2])
+    drill_caption(mut f,a,57,text,12,WHITE)
+    put(mut text,b"Assisted ")
+    num(mut text,s[p+3])
+    drill_caption(mut f,a,79,text,12,WHITE)
+    put(mut text,b"Submitted ")
+    num(mut text,s[p])
+    drill_caption(mut f,a,99,text,10,MUTED)
+    drill_caption(mut f,a,112,b"Assisted and replay stay separate",8,MUTED)
+    gfx_footer(mut f,a,b"GREY: CATEGORY   BLUE: DRILLS")
+}
+
+priv fn drill_policy(page:i32)->[u8] {
+    match page {
+        0=>b"Published H17/S17 index policy|Count / explicit remaining-deck divisor|Discard fractional part toward zero|Strict positive/negative RC at zero|Synthetic questions; no live shoe input",
+        1=>b"Initial legal pair/surrender priority|Never invent unavailable actions|Double/split require funding|Insurance at TC+3 if affordable|Not exact composition-dependent EV",
+        2=>b"Question reference stays gated|Show reference marks assistance|First submitted answer is immutable|Missed replays use original evidence|Replay scores cannot fix originals",
+        _=>b"Generic casino-style rule profiles|Max4 hands / no resplit aces|One card to split aces; 21 pays1:1|No claim of a named casino match|Actual game uses its own saved rules"
+    }
+}
+
+priv fn drill_screen(mut f:[u16],a:[u8],s:[i32]) {
+    let v=s[VIEW]
+    let page=s[PAGE]
+    if v==V_DEVIATION_TARGET {
+        gfx_title(mut f,a,b"CHOOSE DRILL TARGET",b"Rule-specific targets require matching rules",BG)
+        let items=[0u8;512]
+        let pos=0u64
+        for i in 0i32..32 {pos=push_item(mut items,pos,drill_name(i))}
+        gfx_list(mut f,a,items,32,s[SELECTED],b"")
+    } else if v==V_DEVIATION_QUESTION {drill_question(mut f,a,s)}
+    else if v==V_DEVIATION_CONTEXT || v==V_DEVIATION_REFERENCE {
+        if v==V_DEVIATION_CONTEXT {
+            if s[DRILL_Q]==0 {gfx_title(mut f,a,b"NO ACTIVE DRILL",b"",BG)}
+            else {drill_context(mut f,a,s,DRILL_Q,page)}
+        } else if s[DRILL_Q]==0 || s[DRILL_Q+3]<8 {
+            gfx_title(mut f,a,b"REFERENCE IS GATED",b"",BG)
+            drill_caption(mut f,a,50,b"Submit or explicitly request help",11,MUTED)
+        } else {drill_reference(mut f,a,s[DRILL_Q+2],page)}
+        gfx_footer(mut f,a,b"GREY: PAGE   BLUE: QUESTION")
+    } else if v==V_DEVIATION_RESULT || v==V_DEVIATION_HISTORY {
+        let history=v==V_DEVIATION_HISTORY
+        let offset=if history {page/6} else {0i32}
+        if offset>=s[6403] {gfx_title(mut f,a,b"NO DRILL ATTEMPTS",b"",BG)}
+        else {
+            let q=drill_entry(s,offset)
+            let part=if history {page%6} else {0i32}
+            if part==0 {drill_result(mut f,a,s,q)}
+            else if part<3 {drill_reference(mut f,a,s[q+2],part-1)}
+            else {drill_context(mut f,a,s,q,part-3)}
+        }
+        gfx_footer(mut f,a,ch(history,b"GREY: NEXT   BLUE: DRILLS",b"GREY: AGAIN   BLUE: DRILLS"))
+    } else if v==V_DEVIATION_STATS {drill_accuracy(mut f,a,s)}
+    else {
+        gfx_title(mut f,a,b"DRILL POLICY / LIMITS",b"BJA2018 Hi-Lo / signed truncated TC",BG)
+        for i in 0i32..5 {
+            let line=[0u8;80]
+            selection(mut line,drill_policy(page),i)
+            drill_caption(mut f,a,35+17*i,line,9,if i==0 {WHITE} else {MUTED})
+        }
+        gfx_footer(mut f,a,b"GREY: PAGE   BLUE: DRILLS")
+    }
+    if s[TOAST_TILL]!=0 {gfx_mode_footer(mut f,a,mode_name(s[MODE]))}
+}

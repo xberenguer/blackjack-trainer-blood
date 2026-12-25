@@ -1,0 +1,80 @@
+namespace trainer
+
+// The chart sees only the hand, dealer upcard, legal mask and table rules.
+// A value of 11 means ace. The player and simulated seats share this chart.
+priv fn eng_split_chart(pair: i32, up: i32, single: bool, das: bool, h17: bool) -> bool {
+    if pair == 8 || pair == 11 { return true }
+    if pair == 2 { return up <= 7 && (das || up >= 4 || (single && up == 3)) }
+    if pair == 3 { return (das || up >= 4) && (up <= 7 || (single && das && up == 8)) }
+    if pair == 4 { return das && up <= 6 && (up >= 5 || (single && up == 4)) }
+    if pair == 6 { return (up <= 6 && (single || das || up >= 3)) || (single && das && up == 7) }
+    if pair == 7 { return up <= 7 || (single && das && up == 8) }
+    if pair == 9 {
+        return up <= 6 || up == 8 || up == 9 || (single && h17 && das && up == 11)
+    }
+    false
+}
+
+priv fn eng_chart(total: i32, soft: bool, pair: i32, up: i32, mask: i32, single: bool, das: bool, h17: bool) -> i32 {
+    let double = (mask & 4) != 0
+    let split = (mask & 8) != 0 && eng_split_chart(pair,up,single,das,h17)
+    let surrender = (mask & 16) != 0 && !soft
+    if single {
+        if pair == 7 && up == 10 { return if surrender { 4 } else { 1 } }
+        if pair == 7 && up == 11 && h17 && surrender { return 4 }
+        if split { return 3 }
+        if surrender && ((total == 16 && up >= 10) || (h17 && (total == 15 || total == 17) && up == 11)) {
+            return 4
+        }
+    } else {
+        let weak = (total == 15 && (up == 10 || (h17 && up == 11)))
+            || (total == 16 && up >= 9) || (total == 17 && h17 && up == 11)
+        let keep_eights = pair == 8 && split && (up == 9 || up == 10 || (up == 11 && !h17))
+        if surrender && weak && !keep_eights { return 4 }
+        if split { return 3 }
+    }
+    if soft {
+        if double && up <= 6 {
+            if total == 12 && (up == 6 || (single && up == 5)) { return 2 }
+            if (total == 13 || total == 14) && (up >= 5 || (single && up == 4)) { return 2 }
+            if (total == 15 || total == 16) && up >= 4 { return 2 }
+            if total == 17 && (single || up >= 3) { return 2 }
+            if total == 18 && (up >= 3 || (h17 && !single)) { return 2 }
+            if total == 19 && up == 6 && (single || h17) { return 2 }
+        }
+        if total >= 19 || (total == 18 && (up <= 8 || (single && !h17 && up == 11))) { return 1 }
+        return 0
+    }
+    if double {
+        if single && total == 8 && (up == 5 || up == 6) { return 2 }
+        if total == 9 && up <= 6 && (single || up >= 3) { return 2 }
+        if total == 10 && up <= 9 { return 2 }
+        if total == 11 && (up != 11 || single || h17) { return 2 }
+    }
+    if total >= 17 || (up <= 6 && (total >= 13 || (total == 12 && up >= 4))) { 1 } else { 0 }
+}
+
+priv fn eng_recommend(s: [i32], h: u64, legal: i32) -> i32 {
+    if s[h] < 2 || s[h+7] != 0 || s[h+9] != 0 || s[h+1] > 21 || s[h+10] == 1 { return -1 }
+    let mask = legal & 31
+    let pair = 0i32
+    if s[h] == 2 && eng_value(s[h+12]) == eng_value(s[h+13]) { pair = eng_value(s[h+12]) }
+    if s[h] != 2 { mask = mask & 3 }
+    if pair == 0 { mask = mask & 23 }
+    if s[h+5] != 0 || s[34] == 0 { mask = mask & 15 }
+    if s[h+5] != 0 && s[33] == 0 { mask = mask & 27 }
+    if s[h+6] == 1 || s[h+1] >= 21 { mask = mask & 2 }
+    if mask == 0 { return -1 }
+    let action = eng_chart(s[h+1],s[h+2] == 1,pair,eng_value(s[268]),mask,s[31] == 1,s[33] == 1,s[32] == 1)
+    if (mask & (1i32 << action)) != 0 { return action }
+    if (mask & 2) != 0 { return 1 }
+    for i in 0i32..5 {
+        if (mask & (1i32 << i)) != 0 { return i }
+    }
+    -1
+}
+
+priv fn eng_advice(s: [i32]) -> i32 {
+    if s[0] != 3 { return -1 }
+    eng_recommend(s,eng_hand(s[16]),eng_legal(s))
+}

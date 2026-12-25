@@ -1,0 +1,181 @@
+namespace trainer
+
+// Session evidence survives a training reset. The two rings are independent.
+// 5424..5438 rounds, W/L/P, net, largest base, best/worst, peak, drawdown
+// (two words), current/longest loss streak, last round ID, partial flag.
+// 5439..5444 stake, sum of squares in 50-cent units and compensation.
+// 5445..5457 first-answer count, skipped Hi-Lo, unavailable, two cost buckets.
+// 5460..5507 submitted/correct/errors/assisted per accuracy page.
+priv const SESSION_ROUNDS:u64=13500
+priv const SESSION_ANSWERS:u64=14300
+
+priv fn session_reset(mut s:[i32]) {
+    for i in 5424u64..5508 {s[i]=0}
+    for i in SESSION_ROUNDS..16348 {s[i]=0}
+}
+
+@overflow(wrap)
+priv fn session_real(s:[i32],i:u64)->f64 {
+    let bits=(s[i+1].to_u32().to_u64()<<32) | s[i].to_u32().to_u64()
+    f64.from_bits(bits)
+}
+
+priv fn session_store(mut s:[i32],i:u64,value:f64) {
+    let bits=value.to_bits()
+    s[i]=eng_low(bits)
+    s[i+1]=eng_high(bits)
+}
+
+priv fn session_add(mut s:[i32],i:u64,value:f64) {
+    let before=session_real(s,i)
+    let adjusted=value-session_real(s,i+2)
+    let next=before+adjusted
+    session_store(mut s,i,next)
+    session_store(mut s,i+2,(next-before)-adjusted)
+}
+
+priv fn session_staked(s:[i32])->f64 {session_real(s,5439)}
+
+priv fn session_round(s:[i32],ago:i32)->u64 {
+    SESSION_ROUNDS+6*((s[5424]-1-ago)%128).to_u64()
+}
+
+priv fn session_first(s:[i32],ago:i32)->u64 {
+    SESSION_ANSWERS+16*((s[5445]-1-ago)%128).to_u64()
+}
+
+priv fn session_record(mut s:[i32]) {
+    if s[0]!=5 || s[9]==s[5437] || s[5438]!=0 {return}
+    let base=s[4215]
+    let net=s[7]-s[6]
+    let total=eng_net(s)
+    if s[9]<=s[5437] || s[5424]>=1000000 || base<500 || base%500!=0 ||
+        s[6]<base || s[7]<0 || s[1]<s[7] || s[2]<0 || s[3]<0 ||
+        s[5428].to_f64()+net.to_f64()!=total.to_f64() {
+        s[5438]=1
+        return
+    }
+    s[5437]=s[9]
+    s[5424]+=1
+    s[5428]=total
+    s[5429]=imax(s[5429],base)
+    if s[5424]==1 || net>s[5430] {s[5430]=net}
+    if s[5424]==1 || net<s[5431] {s[5431]=net}
+    s[5432]=imax(s[5432],total)
+    let drawdown=s[5432].to_f64()-total.to_f64()
+    if drawdown>session_real(s,5433) {session_store(mut s,5433,drawdown)}
+    if net<0 {
+        s[5426]+=1
+        s[5435]+=1
+        s[5436]=imax(s[5436],s[5435])
+    } else {
+        s[5435]=0
+        if net>0 {s[5425]+=1} else {s[5427]+=1}
+    }
+    let stake=session_staked(s)+s[6].to_f64()
+    session_store(mut s,5439,stake)
+    let units=net.to_f64()/50.0
+    session_add(mut s,5441,units*units)
+    let r=session_round(s,0)
+    s[r]=s[9]
+    s[r+1]=base
+    s[r+2]=s[6]
+    s[r+3]=s[7]
+    s[r+4]=s[1]
+    s[r+5]=total
+}
+
+priv fn session_sqrt(v:f64)->f64 {
+    if v<=0.0 {return 0.0}
+    let x=if v>=1.0 {v} else {1.0f64}
+    for i in 0i32..128 {
+        let next=0.5*(x+v/x)
+        if next==x {break}
+        x=next
+    }
+    x
+}
+
+priv fn session_sd(s:[i32])->f64 {
+    if s[5424]<2 {return 0.0}
+    let n=s[5424].to_f64()
+    let sum=s[5428].to_f64()/50.0
+    let numerator=n*session_real(s,5441)-sum*sum
+    session_sqrt(numerator*2500.0/(n*(n-1.0)))
+}
+
+priv fn session_grade(mut s:[i32],row:i32,grade:i32) {
+    let p=5460+4*row.to_u64()
+    let column=if grade>=2 {3u64} else if grade==1 {1u64} else {2u64}
+    s[p]+=1
+    s[p+column]+=1
+}
+
+priv fn session_wager(mut s:[i32],category:i32,grade:i32) {
+    if category<0 || category>5 {return}
+    session_grade(mut s,5,grade)
+    session_grade(mut s,6+category,grade)
+}
+
+priv fn session_decision(mut s:[i32],k:u64) {
+    let action=s[k+6]
+    let assisted=s[k+8]
+    let category=if action>=5 {3i32} else if s[k+4]>0 {2i32} else {s[k+3]}
+    let grade=yes(action==s[k+7])+2*assisted
+    session_grade(mut s,0,grade)
+    session_grade(mut s,1+category,grade)
+    s[5445]+=1
+    let p=session_first(s,0)
+    s[p]=category
+    s[p+1]=s[k+2]
+    s[p+2]=s[k+4]
+    s[p+3]=s[k+5]
+    s[p+4]=action
+    s[p+5]=s[k+7]
+    s[p+6]=assisted
+    s[p+7]=s[k+9]
+    s[p+8]=s[k+10]
+    s[p+9]=s[17]
+    s[p+10]=s[13]
+    s[p+11]=s[OBSERVED]
+    s[p+12]=s[k+12]
+    s[p+13]=s[k+15]
+    s[p+14]= -1
+    s[p+15]=s[k+14]*8+s[k+13]
+    if s[k+12]==1 {s[5446]+=1
+        return}
+    if s[k+16]!=s[k+24] || s[k+22]==0 {s[5447]+=1
+        return}
+    let gap=ev_difference(s,action)
+    if gap<0.0 {s[5447]+=1
+        return}
+    let cost=gap*s[k+15].to_f64()
+    let bucket=5448+5*assisted.to_u64()
+    s[p+14]=(cost+0.5).to_i32()
+    s[bucket]+=1
+    session_add(mut s,bucket+1,cost)
+}
+
+priv fn session_enter(mut s:[i32]) {
+    let v=s[VIEW]
+    if v!=V_ANALYSIS_COSTS && v!=V_ANALYSIS_DECISIONS {return}
+    if s[0]==2 || s[0]==3 {s[SHOWN_HELP]=1}
+    if v==V_ANALYSIS_DECISIONS && s[PAGE]<imin(128,s[5445]) {
+        let p=session_first(s,s[PAGE])
+        if s[p+12]==1 && s[p+9]==s[17] && s[p+10]==s[13] && s[p+11]==s[OBSERVED]
+            && s[p+8]==s[RUNNING] && s[p+15]/8==s[31] {s[AID]=s[AID]|7}
+    }
+}
+
+priv fn session_event(mut s:[i32],grey:bool) {
+    let v=s[VIEW]
+    if !grey {go(mut s,V_ANALYSIS_MENU,v-V_ANALYSIS_SUMMARY)
+        return}
+    let pages=match v {
+        V_ANALYSIS_SUMMARY=>4i32,V_ANALYSIS_ROUNDS=>clamp_i(s[5424],1,128),
+        V_ANALYSIS_ACCURACY=>12,V_ANALYSIS_COSTS | V_ANALYSIS_ASSUMPTIONS=>3,
+        V_ANALYSIS_DECISIONS=>clamp_i(s[5445],1,128),_=>1
+    }
+    s[PAGE]=(s[PAGE]+1)%pages
+    if v==V_ANALYSIS_DECISIONS {session_enter(mut s)}
+}

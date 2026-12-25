@@ -1,0 +1,340 @@
+namespace trainer
+
+priv fn session_label(mut f:[u16],a:[u8],y:i32,msg:[u8],size:i32,color:u16) {
+    let px=size
+    while px>8 && tw(a,msg,px,true)>224 {px-=1}
+    label(mut f,a,8,y,msg,px,color,true,0)
+}
+
+// Aggregate stakes and costs can exceed the range of a single cents word.
+// Format them in groups without narrowing the cumulative amount.
+priv fn session_cash(mut msg:[u8],value:f64,sign:bool) {
+    let abs=if value<0.0 {-value} else {value}
+    let rounded=abs+0.5
+    if rounded<1000000000.0 {
+        let n=rounded.to_i32()
+        cash(mut msg,if value<0.0 {-n} else {n},sign)
+        return
+    }
+    if value<0.0 {add(mut msg,b"-")} else if sign {add(mut msg,b"+")}
+    add(mut msg,b"$")
+    let top=(rounded/1000000000.0).to_i32()
+    let cents=(rounded-top.to_f64()*1000000000.0).to_i32()
+    num(mut msg,top)
+    let factor=100000000i32
+    while factor>=100 {
+        digit(mut msg,cents/factor%10)
+        factor/=10
+    }
+    if cents%100!=0 {
+        add(mut msg,b".")
+        digit(mut msg,cents/10%10)
+        digit(mut msg,cents%10)
+    }
+}
+
+priv fn session_partial(s:[i32])->[u8] {
+    ch(s[5438]!=0,b"PARTIAL / round capture stopped",b"")
+}
+
+priv fn session_summary(mut f:[u16],a:[u8],s:[i32]) {
+    let page=s[PAGE]
+    let name=[0u8;48]
+    selection(mut name,b"SESSION SUMMARY|ROUND OUTCOMES|OBSERVED DISPERSION|IID-NORMAL REFERENCE",page)
+    gfx_title(mut f,a,name,session_partial(s),BG)
+    let n=s[5424]
+    let color=if s[5428]<0 {rgb(255,91,108)} else if s[5428]>0 {rgb(71,238,151)} else {GOLD}
+    let msg=[0u8;112]
+    if page==0 {
+        num(mut msg,n)
+        add(mut msg,b" settled rounds")
+        session_label(mut f,a,29,msg,16,WHITE)
+        put(mut msg,b"Net ")
+        cash(mut msg,s[5428],true)
+        session_label(mut f,a,51,msg,19,color)
+        put(mut msg,b"Total staked ")
+        session_cash(mut msg,session_staked(s),false)
+        session_label(mut f,a,77,msg,12,WHITE)
+        session_label(mut f,a,99,ch(n==0,b"Need a completed round",b"Deposits and cashouts are not wins"),10,MUTED)
+    } else if page==1 {
+        put(mut msg,b"W ")
+        pair_num(mut msg,s[5425],b" / L ",s[5426])
+        add(mut msg,b" / P ")
+        num(mut msg,s[5427])
+        session_label(mut f,a,29,msg,16,GOLD)
+        put(mut msg,b"Best ")
+        cash(mut msg,s[5430],true)
+        add(mut msg,b" / worst ")
+        cash(mut msg,s[5431],true)
+        session_label(mut f,a,52,msg,12,WHITE)
+        put(mut msg,b"Max base wager ")
+        cash(mut msg,s[5429],false)
+        session_label(mut f,a,75,msg,12,WHITE)
+        put(mut msg,b"Longest loss streak ")
+        num(mut msg,s[5436])
+        session_label(mut f,a,99,msg,11,MUTED)
+    } else {
+        if n==0 {put(mut msg,b"Mean unavailable (no rounds)")}
+        else {
+            put(mut msg,b"Mean ")
+            session_cash(mut msg,s[5428].to_f64()/n.to_f64(),true)
+            add(mut msg,b" / round")
+        }
+        if page==2 {
+            session_label(mut f,a,29,msg,15,color)
+            if n>=2 {
+                put(mut msg,b"Sample SD ")
+                session_cash(mut msg,session_sd(s),false)
+                session_label(mut f,a,51,msg,14,WHITE)
+            } else {session_label(mut f,a,51,b"Dispersion needs two rounds",13,WHITE)}
+            put(mut msg,b"Max net drawdown ")
+            session_cash(mut msg,session_real(s,5433),false)
+            session_label(mut f,a,76,msg,12,WHITE)
+            session_label(mut f,a,100,b"Observed variable wagers; not a forecast",9,MUTED)
+        } else {
+            if n>=30 {
+                session_label(mut f,a,30,msg,14,color)
+                put(mut msg,b"Reference +/- ")
+                session_cash(mut msg,1.96*session_sd(s)/session_sqrt(n.to_f64()),false)
+                session_label(mut f,a,54,msg,14,WHITE)
+                session_label(mut f,a,79,b"1.96 x sample SD / sqrt(rounds)",11,MUTED)
+            } else {
+                session_label(mut f,a,37,b"Available from 30 settled rounds",14,WHITE)
+                session_label(mut f,a,70,b"Small samples show no band",12,MUTED)
+            }
+            session_label(mut f,a,104,b"NOT an advantage CI or a profit forecast",9,GOLD)
+        }
+    }
+    gfx_footer(mut f,a,b"GREY: PAGE   BLUE: ANALYSIS")
+}
+
+priv fn session_line(mut f:[u16],left:i32,top:i32,right:i32,bottom:i32) {
+    let x=left
+    let y=top
+    let dx=right-left
+    let dy= -imax(bottom-top,top-bottom)
+    let sy=if top<bottom {1i32} else {-1i32}
+    let err=dx+dy
+    loop {
+        pixel(mut f,x,y,GOLD)
+        if x==right && y==bottom {break}
+        let twice=2*err
+        if twice>=dy {err+=dy
+            x+=1}
+        if twice<=dx {err+=dx
+            y+=sy}
+    }
+}
+
+priv fn session_y(value:i32,low:i32,high:i32)->i32 {
+    let d=value.to_f64()-low.to_f64()
+    110-(d*56.0/(high.to_f64()-low.to_f64())).to_i32()
+}
+
+priv fn session_graph(mut f:[u16],a:[u8],s:[i32]) {
+    let note=ch(s[5438]==0,b"Last 128 settled rounds / funding excluded",session_partial(s))
+    gfx_title(mut f,a,b"SESSION NET HISTORY",note,BG)
+    let msg=[0u8;96]
+    put(mut msg,b"Net ")
+    cash(mut msg,s[5428],true)
+    add(mut msg,b" / max drawdown ")
+    session_cash(mut msg,session_real(s,5433),false)
+    session_label(mut f,a,32,msg,11,WHITE)
+    gfx_footer(mut f,a,b"BLUE: ANALYSIS")
+    let n=imin(128,s[5424])
+    if n==0 {session_label(mut f,a,56,b"No settled rounds yet",16,WHITE)
+        return}
+    let start=session_round(s,n-1)
+    let initial=s[start+5]-(s[start+3]-s[start+2])
+    let low=imin(initial,0)
+    let high=imax(initial,0)
+    for i in 0i32..n {
+        let value=s[session_round(s,i)+5]
+        low=imin(low,value)
+        high=imax(high,value)
+    }
+    if low==high {low-=1
+        high+=1}
+    rect(mut f,8,52,224,60,gfx_panel())
+    rect(mut f,8,session_y(0,low,high),224,1,gfx_line())
+    let x=8i32
+    let y=session_y(initial,low,high)
+    for i in 0i32..n {
+        let next_x=8+(i+1)*223/n
+        let next_y=session_y(s[session_round(s,n-1-i)+5],low,high)
+        session_line(mut f,x,y,next_x,next_y)
+        x=next_x
+        y=next_y
+    }
+}
+
+priv fn session_rounds_screen(mut f:[u16],a:[u8],s:[i32]) {
+    gfx_title(mut f,a,b"SETTLED ROUND RECORD",session_partial(s),BG)
+    if s[PAGE]>=imin(128,s[5424]) {
+        session_label(mut f,a,49,b"No settled rounds recorded",16,WHITE)
+    } else {
+        let r=session_round(s,s[PAGE])
+        let msg=[0u8;96]
+        put(mut msg,b"Round ")
+        num(mut msg,s[r])
+        add(mut msg,b" / net ")
+        cash(mut msg,s[r+3]-s[r+2],true)
+        session_label(mut f,a,31,msg,16,GOLD)
+        put(mut msg,b"Base ")
+        cash(mut msg,s[r+1],false)
+        add(mut msg,b" / stake ")
+        cash(mut msg,s[r+2],false)
+        session_label(mut f,a,54,msg,12,WHITE)
+        put(mut msg,b"Returned ")
+        cash(mut msg,s[r+3],false)
+        session_label(mut f,a,77,msg,13,WHITE)
+        put(mut msg,b"Chips at settlement ")
+        cash(mut msg,s[r+4],false)
+        session_label(mut f,a,101,msg,10,MUTED)
+    }
+    gfx_footer(mut f,a,b"GREY: HISTORY   BLUE: ANALYSIS")
+}
+
+priv fn session_accuracy(mut f:[u16],a:[u8],s:[i32]) {
+    let page=imin(11,s[PAGE])
+    let msg=[0u8;96]
+    selection(mut msg,b"LIVE FIRST ANSWERS|HARD FIRST ANSWERS|SOFT FIRST ANSWERS|PAIR FIRST ANSWERS|INSURANCE FIRST ANSWERS|WAGER FIRST ANSWERS|WAGER TC <= 0|WAGER TC ONE|WAGER TC TWO|WAGER TC THREE|WAGER TC FOUR PLUS|WAGER REFILL CASES",page)
+    let note=ch(page<=4,b"Current session / selected-policy grading",b"Current session / example policy only")
+    gfx_title(mut f,a,msg,note,BG)
+    let p=5460+4*page.to_u64()
+    put(mut msg,b"Correct ")
+    pair_num(mut msg,s[p+1],b" / ",s[p+1]+s[p+2])
+    session_label(mut f,a,33,msg,17,GOLD)
+    put(mut msg,b"Errors ")
+    num(mut msg,s[p+2])
+    session_label(mut f,a,59,msg,14,WHITE)
+    put(mut msg,b"Assisted ")
+    num(mut msg,s[p+3])
+    session_label(mut f,a,81,msg,14,WHITE)
+    session_label(mut f,a,105,b"Assisted answers stay separate",10,MUTED)
+    gfx_footer(mut f,a,b"GREY: CATEGORY   BLUE: ANALYSIS")
+}
+
+priv fn session_costs(mut f:[u16],a:[u8],s:[i32]) {
+    gfx_title(mut f,a,b"MODEL EV DIFFERENCE",b"Basic first answers / original wagers",BG)
+    let msg=[0u8;96]
+    if s[PAGE]<2 {
+        let bucket=5448+5*s[PAGE].to_u64()
+        let total=session_real(s,bucket+1)
+        session_label(mut f,a,29,ch(s[PAGE]==0,b"UNASSISTED",b"ASSISTED (SEPARATE)"),14,GOLD)
+        num(mut msg,s[bucket])
+        add(mut msg,b" complete snapshots")
+        session_label(mut f,a,48,msg,12,WHITE)
+        put(mut msg,b"Total model difference ")
+        session_cash(mut msg,total,false)
+        session_label(mut f,a,68,msg,12,WHITE)
+        if s[bucket]>0 {
+            put(mut msg,b"Mean ")
+            session_cash(mut msg,total/s[bucket].to_f64(),false)
+            add(mut msg,b" / first answer")
+        } else {put(mut msg,b"No complete Basic snapshots")}
+        session_label(mut f,a,88,msg,11,MUTED)
+        session_label(mut f,a,108,b"Fixed replacement odds; NOT actual loss",9,GOLD)
+    } else {
+        put(mut msg,b"Hi-Lo choices skipped ")
+        num(mut msg,s[5446])
+        session_label(mut f,a,31,msg,14,WHITE)
+        put(mut msg,b"Unavailable / partial ")
+        num(mut msg,s[5447])
+        session_label(mut f,a,56,msg,14,WHITE)
+        session_label(mut f,a,83,b"Count-index grades stay separate",11,MUTED)
+        session_label(mut f,a,105,b"Coach corrections keep first evidence",10,MUTED)
+    }
+    gfx_footer(mut f,a,b"GREY: SCOPE   BLUE: ANALYSIS")
+}
+
+priv fn session_up(mut msg:[u8],v:i32) {
+    if v==11 {add(mut msg,b"A")} else {num(mut msg,v)}
+}
+
+priv fn session_choice(action:i32)->[u8] {
+    ch(action==5,b"DECLINE",move_name(action))
+}
+
+priv fn session_decisions(mut f:[u16],a:[u8],s:[i32]) {
+    gfx_title(mut f,a,b"FIRST-ANSWER HISTORY",b"",BG)
+    gfx_footer(mut f,a,b"GREY: HISTORY   BLUE: ANALYSIS")
+    if s[PAGE]>=imin(128,s[5445]) {
+        session_label(mut f,a,49,b"No live first answers recorded",15,WHITE)
+        session_label(mut f,a,80,b"Test / Coach / Guide score live choices",10,MUTED)
+        return
+    }
+    let p=session_first(s,s[PAGE])
+    let msg=[0u8;112]
+    let hi=s[p+12]==1
+    if s[p]==3 {add(mut msg,b"Insurance vs A")}
+    else {
+        if s[p]==2 {
+            add(mut msg,b"Pair ")
+            session_up(mut msg,s[p+2])
+        } else {
+            add(mut msg,ch(s[p]==1,b"Soft ",b"Hard "))
+            num(mut msg,s[p+1])
+        }
+        add(mut msg,b" vs ")
+        session_up(mut msg,s[p+3])
+    }
+    add(mut msg,ch(hi,b" / HI-LO / ",b" / BASIC / "))
+    cash(mut msg,s[p+13],false)
+    session_label(mut f,a,23,msg,12,GOLD)
+    put(mut msg,b"First ")
+    add(mut msg,session_choice(s[p+4]))
+    add(mut msg,b" / policy ")
+    add(mut msg,session_choice(s[p+5]))
+    session_label(mut f,a,43,msg,12,WHITE)
+    put(mut msg,ch(s[p+6]==1,b"ASSISTED",ch(s[p+4]==s[p+5],b"CORRECT",b"MISTAKE")))
+    add(mut msg,b" / first answer retained")
+    session_label(mut f,a,63,msg,10,WHITE)
+    if s[p+14]>=0 {
+        put(mut msg,b"Model difference ")
+        cash(mut msg,s[p+14],false)
+        session_label(mut f,a,82,msg,12,GOLD)
+    } else {
+        let note=ch(hi,b"Hi-Lo skipped from fixed-odds aggregate",b"Model snapshot unavailable / partial")
+        session_label(mut f,a,82,note,10,MUTED)
+    }
+    if hi {
+        // The supplied review revalidates the frozen count against the
+        // profile's default deck count, displaying zero on a mismatch.
+        let decks=if s[p+15]%8==2 {8i32} else {6i32}
+        put(mut msg,b"Original RC ")
+        signed(mut msg,s[p+8])
+        add(mut msg,b" / TC ")
+        signed(mut msg,if decks==s[p+15]/8 {s[p+7]} else {0i32})
+        add(mut msg,b" (trunc)")
+        session_label(mut f,a,103,msg,10,MUTED)
+    } else {session_label(mut f,a,103,b"Frozen model evidence; not actual loss",9,MUTED)}
+}
+
+priv fn session_notes(page:i32)->[u8] {
+    match page {
+        0=>b"Current session stays in RAM.|Only completed rounds count.|Deposits/cashouts are not wins.|Variable bets change dispersion.|No forecast or risk-of-ruin claim.",
+        1=>b"Rounds within a shoe are dependent.|1.96 s/sqrt(n): normal reference.|NOT a confidence interval for edge.|30 rounds do not prove independence.|Small samples show no reference band.",
+        _=>b"EV: Basic-policy first answers only.|Replacement odds; no shoe model.|Assisted answers stay separate.|Hi-Lo and partial values are skipped.|Coach keeps the original first choice."
+    }
+}
+
+priv fn session_screen(mut f:[u16],a:[u8],s:[i32]) {
+    let v=s[VIEW]
+    if v==V_ANALYSIS_SUMMARY {session_summary(mut f,a,s)}
+    else if v==V_ANALYSIS_GRAPH {session_graph(mut f,a,s)}
+    else if v==V_ANALYSIS_ROUNDS {session_rounds_screen(mut f,a,s)}
+    else if v==V_ANALYSIS_ACCURACY {session_accuracy(mut f,a,s)}
+    else if v==V_ANALYSIS_COSTS {session_costs(mut f,a,s)}
+    else if v==V_ANALYSIS_DECISIONS {session_decisions(mut f,a,s)}
+    else {
+        gfx_title(mut f,a,b"ANALYSIS ASSUMPTIONS",b"",BG)
+        for i in 0i32..5 {
+            let msg=[0u8;96]
+            selection(mut msg,session_notes(s[PAGE]),i)
+            session_label(mut f,a,29+17*i,msg,11,WHITE)
+        }
+        gfx_footer(mut f,a,b"GREY: PAGE   BLUE: ANALYSIS")
+    }
+    if s[TOAST_TILL]!=0 {gfx_mode_footer(mut f,a,mode_name(s[MODE]))}
+}

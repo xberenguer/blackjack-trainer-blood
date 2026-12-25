@@ -1,0 +1,134 @@
+namespace trainer
+
+// Engine storage occupies words 0..4095 of the host's arena. All amounts
+// are in cents. Flags use 0 and 1. No UI state is changed by a new game.
+//  0.. 9 phase, bank, deposits, cashouts, wager, insurance, stake, return, net, rounds
+// 10..19 wins, losses, pushes, position, marker, hands, active, shoe, cut, hole visible
+// 20..29 insurance resolved, insured, cut pending, extra seats, player place, acting
+//        place, emergency shuffles, draw cursor, draw length, force shuffle
+// 30..39 profile, decks, H17, DAS, surrender, BJ numerator, denominator, min, max, pen
+// 40..42 message, low and high halves of the SplitMix64 state
+// 128 + 16*j: other seat j's hands, active, bank, deposits, stake, return, net, rounds
+// 256: dealer. 312: four controlled hands then four per other seat.
+// 1920,2336: draw order by face and physical ID. 2752,3168,3584: original
+// position, zone (0 unseen, 1 held, 2 discard) and exposure by physical ID.
+//
+// Phases 0..7: cut, ready, insurance, player, dealer, result, closed, other.
+// Messages 0..17: buy, exchanged, cut, burn, no cards, insurance, dealer BJ,
+// BJ 6:5, BJ 3:2, choose, next hand, dealer, win, loss, push, closed,
+// emergency mix, tablemate.
+
+priv fn eng_between(s: [i32]) -> bool {
+    s[0] == 0 || s[0] == 1 || s[0] == 5
+}
+
+priv fn eng_net(s: [i32]) -> i32 {
+    let balance = s[1] + s[3] - s[2]
+    if eng_between(s) || s[0] == 6 { balance } else { balance + s[6] - s[7] }
+}
+
+priv fn eng_buy(mut s: [i32], cents: i32) -> bool {
+    if !eng_between(s) || cents < 500 || cents > 10000000 || cents % 100 != 0 { return false }
+    if s[1] > 1000000000 - cents || s[2] > 1000000000 - cents { return false }
+    s[1] += cents
+    s[2] += cents
+    s[40] = 1
+    true
+}
+
+priv fn eng_bet(mut s: [i32], cents: i32) -> bool {
+    if !eng_between(s) || cents < s[37] || cents > s[38] || cents % 500 != 0 { return false }
+    s[4] = cents
+    true
+}
+
+priv fn eng_leave(mut s: [i32]) -> bool {
+    if !eng_between(s) { return false }
+    s[3] += s[1]
+    s[1] = 0
+    s[0] = 6
+    s[40] = 15
+    true
+}
+
+priv fn eng_valid(profile: i32, decks: i32, minimum: i32, maximum: i32, pen: i32) -> bool {
+    profile >= 0 && profile <= 5 && (decks == 1 || decks == 6 || decks == 8)
+        && minimum >= 500 && minimum <= maximum && maximum <= 1000000
+        && minimum % 500 == 0 && maximum % 500 == 0 && pen >= 1 && pen <= 90
+}
+
+priv fn eng_rules(mut s: [i32], profile: i32, decks: i32, minimum: i32, maximum: i32, pen: i32) {
+    s[30] = profile
+    s[31] = decks
+    s[32] = if profile == 1 { 0 } else { 1 }
+    s[33] = if profile == 4 { 0 } else { 1 }
+    s[34] = if profile == 3 { 0 } else { 1 }
+    s[35] = if profile == 5 { 6 } else { 3 }
+    s[36] = if profile == 5 { 5 } else { 2 }
+    s[37] = minimum
+    s[38] = maximum
+    s[39] = pen
+    s[4] = s[4] / 500 * 500
+    if s[4] < minimum { s[4] = minimum }
+    if s[4] > maximum { s[4] = maximum }
+}
+
+priv fn eng_reset_seats(mut s: [i32]) {
+    for i in 0u64..6 {
+        let p = 128 + 16*i
+        s[p+2] = 100000
+        s[p+3] = 100000
+        s[p+7] = 0
+    }
+}
+
+priv fn eng_new(mut s: [i32], lo: i32, hi: i32, profile: i32, decks: i32, minimum: i32, maximum: i32, pen: i32) -> bool {
+    if s.len() < 4096 || !eng_valid(profile,decks,minimum,maximum,pen) { return false }
+    for i in 0u64..4096 { s[i] = 0 }
+    s[41] = lo
+    s[42] = hi
+    s[4] = 2500
+    eng_rules(mut s,profile,decks,minimum,maximum,pen)
+    eng_reset_seats(mut s)
+    eng_shuffle(mut s)
+}
+
+// App startup consumes one further eng_bound(mut s,17) for the selector.
+priv fn eng_boot(mut s: [i32], lo: i32, hi: i32) -> bool {
+    eng_new(mut s,lo,hi,0,6,500,50000,75) && eng_buy(mut s,100000) && eng_bet(mut s,500)
+}
+
+priv fn eng_reset(mut s: [i32]) -> bool {
+    let profile = s[30]
+    let decks = s[31]
+    let minimum = s[37]
+    let maximum = s[38]
+    let pen = s[39]
+    let extra = s[23]
+    let player = s[24]
+    let seed = eng_random(mut s)
+    eng_new(mut s,eng_low(seed),eng_high(seed),profile,decks,minimum,maximum,pen)
+        && eng_seats(mut s,extra,player) && eng_buy(mut s,100000) && eng_bet(mut s,minimum)
+}
+
+priv fn eng_configure(mut s: [i32], profile: i32, decks: i32, minimum: i32, maximum: i32, pen: i32) -> bool {
+    if !eng_between(s) || !eng_valid(profile,decks,minimum,maximum,pen) || (decks == 1 && s[23] != 0) {
+        return false
+    }
+    eng_rules(mut s,profile,decks,minimum,maximum,pen)
+    for i in 5u64..9 { s[i] = 0 }
+    s[20] = 0
+    s[21] = 0
+    eng_shuffle(mut s)
+}
+
+priv fn eng_seats(mut s: [i32], extra: i32, player: i32) -> bool {
+    if !eng_between(s) || extra < 0 || extra > 6 || player < 0 || player > extra
+        || (s[31] == 1 && extra != 0) { return false }
+    if extra == s[23] && player == s[24] { return true }
+    s[23] = extra
+    s[24] = player
+    s[25] = player
+    eng_reset_seats(mut s)
+    eng_shuffle(mut s)
+}

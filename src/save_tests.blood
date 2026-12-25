@@ -1,0 +1,75 @@
+namespace trainer
+
+// Physical v0.12.24 starts with fresh RAM. No NVS or legacy journal is
+// involved. Reusing the same arena catches fields that survive a warm boot.
+test "Stick boot clears prior settings, history and pending answers" {
+    let s=[0i32;21504]
+    assert boot(mut s,109,0,16)==1
+    s[VOLUME]=0
+    s[FLIP]=1
+    s[BRIGHT]=38
+    s[FAST]=0
+    s[MODE]=3
+    s[MASTER]=0
+    s[POLICY]=0
+    s[AUTO_WAGER]=1
+    s[WAGER_RAMP]=1
+    assert eng_buy(mut s,100000)
+    practice_count(mut s,0)
+    practice_event(mut s,CHORD)
+    auto_wager(mut s)
+    practice_wager_pick(mut s,4)
+    practice_count(mut s,1)
+    assert s[QUESTIONS]==1 && s[WAGER_SCORES]==1 && s[COUNT_PENDING+2]!=0
+    assert boot(mut s,87,1,7)==1
+    assert s[VIEW]==V_CUT && s[OPENING]==1 && s[13]==0 && s[17]==1
+    assert s[BACKGROUND]==1 && s[BACK]==2
+    assert s[1]==100000 && s[4]==500 && s[9]==0
+    assert s[30]==0 && s[31]==6 && s[37]==500 && s[38]==50000 && s[39]==75
+    assert s[VOLUME]==20 && s[FLIP]==0 && s[BRIGHT]==255 && s[FAST]==1
+    assert s[MASTER]==1 && s[MASK]==7 && s[MODE]==0 && s[POLICY]==1
+    assert s[COUNT]==0 && s[GUIDE_COUNT]==2 && s[AUTO_WAGER]==0
+    assert s[WAGER_RAMP]==0 && s[AID]==0 && s[DECISIONS]==0
+    for i in 5800u64..6400 {assert s[i]==0}
+    for i in 7200u64..8192 {assert s[i]==0}
+}
+
+test "new session keeps learning history and preferences but resets financial reports" {
+    let s=[0i32;21504]
+    assert boot(mut s,1,0,16)==1
+    assert eng_configure(mut s,1,8,1000,60000,70)
+    assert eng_seats(mut s,2,1)
+    assert eng_buy(mut s,100000)
+    s[VOLUME]=10
+    practice_count(mut s,0)
+    practice_event(mut s,CHORD)
+    auto_wager(mut s)
+    practice_wager_pick(mut s,4)
+    assert s[5480]==1
+    go(mut s,V_NEW_SESSION_CONFIRM,0)
+    dispatch(mut s,TAP_B)
+    assert s[VIEW]==V_SESSION_MENU && s[1]==200000 && s[5480]==1
+    go(mut s,V_NEW_SESSION_CONFIRM,0)
+    dispatch(mut s,TAP_G)
+    dispatch(mut s,TAP_B)
+    assert s[VIEW]==V_CUT && s[1]==100000 && s[4]==1000
+    assert s[23]==2 && s[24]==1 && s[30]==1 && s[31]==8 && s[39]==70
+    assert s[VOLUME]==10 && s[QUESTIONS]==1 && s[WAGER_SCORES]==1
+    assert s[5480]==0 && s[AID]==0 && s[RUNNING]==0 && s[OBSERVED]==0
+}
+
+test "reset training clears learning histories without deleting financial reports" {
+    let s=[0i32;21504]
+    assert boot(mut s,123,0,16)==1
+    assert eng_buy(mut s,100000)
+    auto_wager(mut s)
+    practice_wager_pick(mut s,4)
+    go(mut s,V_RESET_STATS_CONFIRM,0)
+    dispatch(mut s,TAP_B)
+    assert s[VIEW]==V_PROGRESS_MENU && s[WAGER_SCORES]==1
+    go(mut s,V_RESET_STATS_CONFIRM,0)
+    dispatch(mut s,TAP_G)
+    dispatch(mut s,TAP_B)
+    assert s[VIEW]==V_PROGRESS_MENU && s[WAGER_SCORES]==0 && s[5480]==1
+    assert s[1]==200000 && s[AID]==7
+}

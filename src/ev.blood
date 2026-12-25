@@ -1,0 +1,228 @@
+namespace trainer
+
+// Infinite-deck replacement, conditional on the US dealer peek. Inputs are
+// restricted to public cards, legal choices, financing and table rules.
+// The 66-cell work array uses 2*minimum + ace for the first 44 cells and
+// 44 + player total for the stand values. All draws increase the minimum
+// sum, so descending order gives exact continuations without recursion.
+priv fn ev_rank(id: i32) -> i32 {
+    let v = eng_value(id)
+    if v == 11 { 1 } else { v }
+}
+
+priv fn ev_total(low: i32, ace: bool) -> i32 {
+    if ace && low <= 11 { low+10 } else { low }
+}
+
+priv fn ev_index(low: i32, ace: bool) -> u64 {
+    2*low.to_u64() + (if ace { 1u64 } else { 0u64 })
+}
+
+priv fn ev_weight(rank: i32) -> f64 {
+    if rank == 10 { 4.0 } else { 1.0 }
+}
+
+// Solve one dealer outcome at a time and reuse the same scratch space.
+// Outcome zero is bust. The remaining five correspond to totals 17..21.
+priv fn ev_dealer(mut work: [f64], up: i32, h17: bool, outcome: i32) -> f64 {
+    let low = 21i32
+    while low >= 2 {
+        for a in 0i32..2 {
+            let ace = a != 0
+            let t = ev_total(low,ace)
+            let result = 0.0f64
+            if t >= 17 && !(t == 17 && h17 && ace && low <= 11) {
+                if outcome == t-16 { result = 1.0 }
+            } else {
+                for rank in 1i32..11 {
+                    let next = low+rank
+                    if next > 21 {
+                        if outcome == 0 { result += ev_weight(rank) }
+                    } else {
+                        result += ev_weight(rank)*work[ev_index(next,ace || rank == 1)]
+                    }
+                }
+                result /= 13.0
+            }
+            work[ev_index(low,ace)] = result
+        }
+        low -= 1
+    }
+    let sum = 0.0f64
+    for hole in 1i32..11 {
+        if !((up == 1 && hole == 10) || (up == 10 && hole == 1)) {
+            sum += ev_weight(hole)*work[ev_index(up+hole,up == 1 || hole == 1)]
+        }
+    }
+    if up == 1 { sum/9.0 } else if up == 10 { sum/12.0 } else { sum/13.0 }
+}
+
+priv fn ev_after(work: [f64], low: i32, ace: bool, double: bool) -> f64 {
+    let sum = 0.0f64
+    for rank in 1i32..11 {
+        let next = low+rank
+        let with_ace = ace || rank == 1
+        let value = if next > 21 { -1.0f64 }
+            else if double { work[44+ev_total(next,with_ace).to_u64()] }
+            else { work[ev_index(next,with_ace)] }
+        sum += ev_weight(rank)*value
+    }
+    if double { (sum/13.0)*2.0 } else { sum/13.0 }
+}
+
+priv fn ev_prepare(mut work: [f64], up: i32, h17: bool) {
+    let dist = [0.0f64;6]
+    for i in 0i32..6 {
+        dist[i.to_u64()] = ev_dealer(mut work,up,h17,i)
+    }
+    for total in 0i32..22 {
+        let net = dist[0]
+        for dealer in 17i32..22 {
+            let p = dist[(dealer-16).to_u64()]
+            if total > dealer { net += p }
+            else if total < dealer { net -= p }
+        }
+        work[44+total.to_u64()] = net
+    }
+    let low = 21i32
+    while low >= 2 {
+        for a in 0i32..2 {
+            let ace = a != 0
+            let total = ev_total(low,ace)
+            let best = work[44+total.to_u64()]
+            if total != 21 {
+                let hit = ev_after(work,low,ace,false)
+                if hit > best { best = hit }
+            }
+            work[ev_index(low,ace)] = best
+        }
+        low -= 1
+    }
+}
+
+// Split aces each get one card. For other ranks, play[q] is the best
+// no-resplit value once a child receives rank q. Queue cells are indexed
+// by 5 * remaining split rights + pending hands, with zero hands worth zero.
+priv fn ev_split(work: [f64], pair: i32, das: bool) -> f64 {
+    let play = [0.0f64;11]
+    for rank in 1i32..11 {
+        let low = pair+rank
+        let ace = pair == 1 || rank == 1
+        let total = ev_total(low,ace)
+        let best = work[44+total.to_u64()]
+        if pair != 1 && total != 21 {
+            best = work[ev_index(low,ace)]
+            if das {
+                let double = ev_after(work,low,ace,true)
+                if double > best { best = double }
+            }
+        }
+        play[rank.to_u64()] = best
+    }
+    if pair == 1 {
+        let sum = 0.0f64
+        for rank in 1i32..11 { sum += ev_weight(rank)*play[rank.to_u64()] }
+        return sum*2.0/13.0
+    }
+    let queue = [0.0f64;15]
+    for rights in 0u64..3 {
+        let end = 5u64-rights
+        for pending in 1u64..end {
+            let i = 5*rights+pending
+            let sum = 0.0f64
+            for rank in 1i32..11 {
+                let best = play[rank.to_u64()] + queue[i-1]
+                if rank == pair && rights > 0 && queue[i-4] > best { best = queue[i-4] }
+                sum += ev_weight(rank)*best
+            }
+            queue[i] = sum/13.0
+        }
+    }
+    queue[12]
+}
+
+priv fn ev_millionths(value: f64) -> i32 {
+    let scaled = value*1000000.0
+    if scaled < 0.0 { (scaled-0.5).to_i32() } else { (scaled+0.5).to_i32() }
+}
+
+// The returned mask selects valid millionths-of-wager values in action order.
+// During insurance, slots 0 and 1 are decline and accept. An optional sixth
+// slot receives the best mask before rounding (zero on incomplete analysis).
+priv fn ev_evaluate(s: [i32], mut returns: [i32]) -> i32 {
+    let values = [0.0f64;5]
+    ev_analyze(s,mut returns,mut values)
+}
+
+// Basic-policy session costs use the original floating-point difference,
+// before the rounded values in the compact UI record.
+priv fn ev_difference(s: [i32], choice: i32) -> f64 {
+    let values = [0.0f64;5]
+    let returns = [0i32;6]
+    let mask = ev_analyze(s,mut returns,mut values)
+    let index = if choice >= 5 { choice-5 } else { choice }
+    if returns[5] == 0 || index < 0 || index >= 5 || (mask & (1i32<<index)) == 0 { return -1.0 }
+    let chosen = values[index.to_u64()]
+    let best = chosen
+    for i in 0i32..5 {
+        if (mask & (1i32<<i)) != 0 && values[i.to_u64()] > best { best = values[i.to_u64()] }
+    }
+    best-chosen
+}
+
+priv fn ev_analyze(s: [i32], mut returns: [i32], mut values: [f64]) -> i32 {
+    if returns.len() < 5 { return 0 }
+    for i in 0u64..5 { returns[i] = 0 }
+    if returns.len() > 5 { returns[5] = 0 }
+    if s[0] == 2 {
+        if returns.len() > 5 { returns[5] = 1 }
+        if s[1] < s[315]/2 { return 1 }
+        values[1] = 0.5*(3.0*(4.0/13.0)-1.0)
+        returns[1] = ev_millionths(values[1])
+        return 3
+    }
+    if s[0] != 3 || s[16] < 0 || s[16] >= s[15] { return 0 }
+    let h = eng_hand(s[16])
+    let mask = eng_legal(s)
+    if (mask & 2) == 0 || s[h] < 2 || s[h+6] != 0 || s[h+1] >= 21 { return 0 }
+    let low = 0i32
+    let ace = false
+    for i in 0u64..s[h].to_u64() {
+        let rank = ev_rank(s[h+12+i])
+        low += rank
+        if rank == 1 { ace = true }
+    }
+    let work = [0.0f64;66]
+    ev_prepare(mut work,ev_rank(s[268]),s[32] == 1)
+    values[0] = ev_after(work,low,ace,false)
+    values[1] = work[44+ev_total(low,ace).to_u64()]
+    if (mask & 4) != 0 { values[2] = ev_after(work,low,ace,true) }
+    values[4] = -0.5
+    let available = mask
+    let tolerance = 0.0000000002f64
+    if (mask & 8) != 0 {
+        let pair = ev_rank(s[h+12])
+        let das = s[33] == 1
+        let required = if pair == 1 { 1i32 } else if das { 7i32 } else { 3i32 }
+        if s[15] == 1 && s[16] == 0 && s[h+5] == 0 && s[h+8] == 0
+            && s[h+3] > 0 && s[1]/s[h+3] >= required {
+            values[3] = ev_split(work,pair,das)
+            tolerance = 0.00000002
+        } else { available = mask & 23 }
+    }
+    let best = -10.0f64
+    for i in 0i32..5 {
+        if (available & (1i32 << i)) != 0 {
+            let value = values[i.to_u64()]
+            returns[i.to_u64()] = ev_millionths(value)
+            if value > best { best = value }
+        }
+    }
+    if returns.len() > 5 && available == mask {
+        for i in 0i32..5 {
+            let bit = 1i32 << i
+            if (available & bit) != 0 && best-values[i.to_u64()] <= tolerance { returns[5] += bit }
+        }
+    }
+    available
+}

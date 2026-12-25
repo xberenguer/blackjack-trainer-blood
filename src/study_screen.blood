@@ -1,0 +1,207 @@
+namespace trainer
+
+priv fn st_bg()->u16 {rgb(3,7,14)}
+priv fn st_white()->u16 {rgb(236,241,246)}
+priv fn st_muted()->u16 {rgb(170,181,196)}
+priv fn st_gold()->u16 {rgb(255,213,66)}
+priv fn st_blue()->u16 {rgb(105,199,255)}
+priv fn st_text(mut f:[u16],a:[u8],x:i32,y:i32,msg:[u8],size:i32,col:u16,bold:bool,width:i32) {
+    let n=size
+    while n>7 && tw(a,msg,n,bold)>width {n-=1}
+    label(mut f,a,x,y,msg,n,col,bold,1)
+}
+priv fn st_unsigned(mut buf:[u8],value:u64,grouped:bool) {
+    let temp=[0u8;20]
+    let n=0i32
+    let v=value
+    while n==0 || v>0 {
+        temp[n.to_u64()]=(v%10).to_u8()
+        n+=1
+        v/=10
+    }
+    while n>0 {
+        n-=1
+        digit(mut buf,temp[n.to_u64()].to_i32())
+        if grouped && n>0 && n%3==0 {add(mut buf,b",")}
+    }
+}
+priv fn st_group(mut buf:[u8],value:u64) {st_unsigned(mut buf,value,true)}
+priv fn st_rules(profile:i32)->[u8] {
+    match profile {
+        1=>b"S17 / DAS / surrender / 3:2",2=>b"H17 / DAS / no surrender / 3:2",
+        3=>b"H17 / no DAS / surrender / 3:2",4=>b"H17 / DAS / surrender / 6:5",
+        _=>b"H17 / DAS / surrender / 3:2"
+    }
+}
+priv fn st_cash(mut buf:[u8],value:i32) {
+    let v=value
+    if v<0 {add(mut buf,b"-")
+        v= -v}
+    add(mut buf,b"$")
+    st_group(mut buf,(v/100).to_u64())
+    if v%100!=0 {add(mut buf,b".")
+        digit(mut buf,v/10%10)
+        digit(mut buf,v%10)}
+}
+priv fn st_error(id:i32)->[u8] {
+    match id {
+        1=>b"1-deck cut must be at least 4%",2=>b"Minimum exceeds table maximum",
+        3=>b"Base unit is outside table limits",4=>b"Wagers must match the bet increment",
+        5=>b"Lower bound must be below upper",6=>b"Value is outside the shown limits",
+        7=>b"Wagers must use $5 increments",8=>b"Value exceeds the supported range",_=>b""
+    }
+}
+priv fn st_row(mut row:[u8],s:[i32],i:i32) {
+    let m=s[STAGE]
+    let base=s[ST_BASE]
+    let a=ST_CONFIG
+    selection(mut row,st_names(m),i)
+    if s[ST_ORIGIN]!=0 && ((m==SM_LEARN && i==6) || (m==SM_COMPARE && i==7)) {put(mut row,b"Back")}
+    if m==SM_COMPARE && i<3 {
+        row[0]=0
+        selection(mut row,b"Basic, fixed |Hi-Lo, fixed |Hi-Lo, ",i)
+        st_cash(mut row,st_unit(base))
+        if i==2 {add(mut row,b" to ")
+            st_cash(mut row,st_unit(base)*12)}
+    } else if m==SM_RUN && i==0 {row[0]=0
+        selection(mut row,b"Pause simulation|Resume simulation",s[PAUSED])}
+    else if m==SM_BALANCE {
+        if i==2 {selection(mut row,b": Off|: 80%|: 80% + 50%",s[ST_BANDS])}
+        if i>=3 && i<=5 && s[STUDY_IDX]>=675 {
+            row[0]=0
+            selection(mut row,b"Maximum loss ($)|Maximum gain ($)|Apply gain/loss range",i-3)
+        }
+        if i==3 || i==4 {add(mut row,b": ")
+            st_cash(mut row,if i==4 {s[ST_HIGH]} else if s[ST_LOW]<0 {-s[ST_LOW]} else {s[ST_LOW]})}
+    } else if m==SM_INPUTS && i==0 {add(mut row,b" (")
+        num(mut row,s[a+12])
+        add(mut row,b" sessions)")}
+    else if m==SM_SESSION && i<2 {add(mut row,b": ")
+        if i==0 {st_group(mut row,s[a].to_u64())} else {st_cash(mut row,s[a+1]*100)}}
+    else if m==SM_BETTING && i<10 {
+        if i==0 {put(mut row,b"Plan: ")
+            add(mut row,st_plan_label(s[a+17]))}
+        else {add(mut row,b": ")
+            let value=s[a+i.to_u64()+1]
+            if i<4 || i==9 {st_cash(mut row,value*100)} else {num(mut row,value)
+                add(mut row,b"x")}}
+    } else if m==SM_TABLE && i<3 {
+        if i==0 {add(mut row,b": ")
+            num(mut row,s[a+15])}
+        else if i==1 {put(mut row,b"Rules: ")
+            add(mut row,st_rules(s[a+16]))}
+        else {add(mut row,b": ")
+            num(mut row,s[a+11])
+            add(mut row,b"%")}
+    } else if m==SM_SAMPLING && i<2 {add(mut row,b": ")
+        if i==0 {num(mut row,s[a+12])} else {st_unsigned(mut row,st_master(s),false)}}
+    else if m==SM_RECORDED && i<4 {
+        add(mut row,b": ")
+        if i==0 {st_group(mut row,st_limit(base).to_u64())}
+        else if i==1 {num(mut row,st_decks(base))}
+        else if i==2 {st_cash(mut row,st_unit(base))}
+        else {put(mut row,b"Rules: ")
+            add(mut row,st_rules(st_scenario(base)/9))}
+    }
+}
+priv fn st_menu_screen(mut f:[u16],a:[u8],s:[i32]) {
+    let m=s[STAGE]
+    let base=s[ST_BASE]
+    let note=[0u8;96]
+    if s[ST_ERROR]!=0 {put(mut note,st_error(s[ST_ERROR]))}
+    else if m==SM_COMPARE && s[SELECTED]==3 {put(mut note,b"6D H17 / $5-$60 / 1,000 paired runs")}
+    else if m==SM_COMPARE {
+        put(mut note,b"Examples: ")
+        num(mut note,st_decks(base))
+        add(mut note,b"D / ")
+        st_cash(mut note,st_unit(base))
+        add(mut note,b" / ")
+        st_group(mut note,st_limit(base).to_u64())
+        add(mut note,b" rounds")
+    } else {put(mut note,st_hint(m))}
+    gfx_title(mut f,a,st_title(m),note,BG)
+    let names=st_names(m)
+    let n=1i32
+    for j in 0u64..names.len() {if names[j]==124 {n+=1}}
+    let focus=0i32
+    let shown=0i32
+    let items=[0u8;512]
+    let next=0u64
+    for i in 0i32..n {
+        if st_visible(s,i) {
+            if i==s[SELECTED] {focus=shown}
+            let row=[0u8;80]
+            st_row(mut row,s,i)
+            next=push_item(mut items,next,row)
+            shown+=1
+        }
+    }
+    gfx_list(mut f,a,items,shown,focus,b"")
+    if m==SM_ACTIONS {gfx_footer(mut f,a,b"GREY: NEXT   BLUE: SELECT")}
+    else {gfx_footer(mut f,a,b"GREY NEXT  BLUE SELECT  HOLD GREY GAME")}
+}
+priv fn st_edit_screen(mut f:[u16],a:[u8],s:[i32]) {
+    let field=s[ST_EDIT]
+    let title:[u8]=match field {
+        0=>b"ROUNDS PER SESSION",1=>b"STARTING BALANCE ($)",2=>b"BASE UNIT ($)",3=>b"TABLE MINIMUM ($)",
+        4=>b"TABLE MAXIMUM ($)",10=>b"BET INCREMENT ($)",11=>b"CUT MARKER (%)",12=>b"SIMULATED SESSIONS",
+        13=>b"REPLAY SEED",18=>b"GO TO ROUND",19=>if s[STUDY_IDX]>=675 {b"MAXIMUM LOSS ($)"} else {b"LOWER BALANCE ($)"},
+        20=>if s[STUDY_IDX]>=675 {b"MAXIMUM GAIN ($)"} else {b"UPPER BALANCE ($)"},_=>b"BET RAMP MULTIPLIER"
+    }
+    let prompt:[u8]=match field {
+        0=>b"Maximum length of each session",1=>b"Money available before stopping",2=>b"One unit of the bet ramp",
+        3=>b"Stop below this balance",4=>b"Caps the initial wager",10=>b"Round bets down to this chip step",
+        11=>b"Requested share of the shoe dealt",12=>b"More repeats reduce sampling noise",13=>b"Replay the same simulated sessions",
+        18=>b"Select the nearest stored round",19=>if s[STUDY_IDX]>=675 {b"Amount shown below zero gain/loss"} else {b"Balance at the bottom of the graph"},
+        20=>if s[STUDY_IDX]>=675 {b"Amount shown above zero gain/loss"} else {b"Balance at the top of the graph"},_=>b"Multiplier of the base wager"
+    }
+    let buf=[0u8;80]
+    fill(mut f,st_bg())
+    st_text(mut f,a,120,2,title,14,st_gold(),true,224)
+    st_text(mut f,a,120,19,prompt,10,st_muted(),false,224)
+    let n=s[ST_DIGITS]
+    let pos=s[ST_CURSOR]
+    for i in 0u64..n.to_u64() {digit(mut buf,s[ST_DIGIT+i])}
+    let size=24i32
+    while size>10 && tw(a,buf,size,true)>224 {size-=1}
+    let display=size
+    while display>9 && th(a,buf,display,true)>16 {display-=1}
+    label(mut f,a,120,35,buf,display,st_white(),true,1)
+    if pos<n {
+        let start=120-tw(a,buf,size,true)/2+tw(a,buf[0..pos.to_u64()],size,true)
+        rect(mut f,start,38+th(a,buf,size,true),imax(3,tw(a,b"0",size,true)),2,st_gold())
+    }
+    if s[ST_ERROR]!=0 {put(mut buf,st_error(s[ST_ERROR]))}
+    else {buf[0]=0
+        num(mut buf,st_min(s,field))
+        add(mut buf,b" to ")
+        st_group(mut buf,st_max(s,field))}
+    st_text(mut f,a,120,65,buf,11,st_muted(),false,224)
+    for i in 0i32..2 {
+        let selected=pos==n+i
+        let option:[u8]=if i==0 {b"SAVE"} else {b"CANCEL"}
+        st_text(mut f,a,120,86+18*i,option,13,
+            if selected {st_gold()} else {st_white()},selected,224)
+    }
+    st_text(mut f,a,120,124,b"GREY NEXT DIGIT  BLUE CHANGE",9,st_muted(),false,224)
+}
+priv fn study_screen(mut f:[u16],a:[u8],mut s:[i32]) {
+    if s[VIEW]==V_LONG_RUN_EV_SETUP {st_menu_screen(mut f,a,s)
+        return}
+    if s[VIEW]==V_LONG_RUN_EV_DETAILS && s[ST_DETAIL]==4 {st_edit_screen(mut f,a,s)
+        return}
+    let values=[0i32;906]
+    let idx=s[STUDY_IDX]
+    if idx<0 {
+        for k in 0u64..903 {values[k]=s[ST_CURVE+k]}
+        values[903]=s[ST_REPORT_LO]
+        values[904]=s[ST_AHEAD]
+        values[905]=s[ST_SE]
+    } else if !st_decode(mut values,a,idx) {
+        fill(mut f,st_bg())
+        st_text(mut f,a,120,58,b"Study data unavailable",14,st_white(),true,224)
+        return
+    }
+    if s[VIEW]==V_LONG_RUN_EV {st_chart(mut f,a,mut s,values)}
+    else {st_details(mut f,a,s,values)}
+}

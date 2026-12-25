@@ -1,0 +1,234 @@
+namespace trainer
+
+priv fn info_event(mut s:[i32],grey:bool) {
+    let v=s[VIEW]
+    let p=s[PAGE]
+    if grey {
+        if v==V_CARDS {
+            let n=s[CARD_GROUP]
+            let count=if n==s[15] {if s[19]==0 {1i32} else {s[256]}} else {s[eng_hand(n)]}
+            s[CARD_PAGE]+=1
+            if s[CARD_PAGE]*4>=count {s[CARD_PAGE]=0
+                s[CARD_GROUP]=(n+1)%(s[15]+1)}
+        } else {
+            let pages=match v {
+                V_TRAINING_MODES=>4i32,V_TRAINING_STATS=>5,V_RULES=>7,V_CONTROLS=>6,
+                V_TRAINING_REVIEW | V_EV_REVIEW=>imin(HISTORY_CAP,s[DECISIONS]),
+                V_SESSION_OVERVIEW | V_BANKROLL=>2,V_SEAT_CARDS=>seat_pages(s),
+                V_ACTION_EV=>drill_count(live_mask(s)),_=>1
+            }
+            s[PAGE]=(p+1)%imax(1,pages)
+        }
+    } else if v==V_SESSION_OVERVIEW {go(mut s,V_SESSION_MENU,0)}
+    else if v==V_TRAINING_MODES || v==V_CONTROLS {go(mut s,V_REFERENCE,6+yes(v==V_TRAINING_MODES))}
+    else if v==V_BANKROLL {go(mut s,V_BANKROLL_MENU,0)}
+    else if v==V_TRAINING_REVIEW || v==V_TRAINING_STATS {go(mut s,V_HAND_PROGRESS,yes(v==V_TRAINING_REVIEW))}
+    else if v==V_HINT || v==V_EV_REVIEW || v==V_ACTION_EV {go(mut s,V_ADVICE_MENU,if v==V_HINT {0} else if v==V_ACTION_EV {1} else {2})}
+    else if v==V_REFILL {
+        if eng_buy(mut s,100000) {sound(mut s,4,false)
+            resume_table(mut s)}
+        else {notice(mut s,27,V_TABLE,0)}
+    } else {go(mut s,V_TABLE_MENU,if v==V_RULES {1} else if v==V_SHOE_INFO {2} else {3})}
+}
+priv fn confirmation(mut f:[u16],a:[u8],s:[i32]) {
+    let fresh=s[VIEW]==V_NEW_SESSION_CONFIRM
+    gfx_title(mut f,a,ch(fresh,b"NEW SESSION?",b"RESET TRAINING STATS?"),b"",BG)
+    paragraph(mut f,a,ch(fresh,
+        b"Start with $1000 and a fresh shoe. Clear session reports. Keep training scores and settings.",
+        b"Clear hand, count, bet and deviation scores and learning history. Keep bankroll, table, settings and session reports."),27,10,4,true)
+    gfx_row(mut f,a,8,82,224,17,b"Cancel",s[SELECTED]==0,true,0)
+    gfx_row(mut f,a,8,101,224,17,ch(fresh,b"Start new session",b"Clear training stats"),s[SELECTED]==1,true,0)
+    gfx_footer(mut f,a,b"GREY: NEXT   BLUE: SELECT")
+}
+priv fn overview(mut f:[u16],a:[u8],s:[i32]) {
+    let page=s[PAGE]
+    let text=[0u8;224]
+    let modes=s[VIEW]==V_TRAINING_MODES
+    pair_num(mut text,page+1,b" / ",if modes {4} else {2})
+    gfx_title(mut f,a,ch(modes,b"TRAINING MODES",b"SESSION OVERVIEW"),text,BG)
+    text[0]=0
+    if modes {
+        selection(mut text,b"Off: regular blackjack with no coaching. Hold BLUE at the table to change training mode.|Test: play independently. After each hand, review your mistakes and the recommended actions.|Coach: mistakes pause before the play. Review the recommendation, then keep your choice or use the best move.|Guide: recommended move, a short reason, and RC/TC. Advice follows Basic or Hi-Lo. Bet sizing has its own practice menu.",page)
+    } else if page==0 {
+        add(mut text,b"Bankroll ")
+        cash(mut text,s[1],false)
+        add(mut text,b". Played ")
+        num(mut text,s[9])
+        add(mut text,b" rounds. Net ")
+        cash(mut text,eng_net(s),true)
+        add(mut text,b". Staked ")
+        session_cash(mut text,session_staked(s),false)
+        add(mut text,b". Returned ")
+        let settled=s[1]+s[3]-s[2]
+        if !eng_between(s) {settled+=s[6]-s[7]}
+        session_cash(mut text,session_staked(s)+settled.to_f64(),false)
+        add(mut text,b".")
+    } else {
+        add(mut text,b"Wins ")
+        pair_num(mut text,s[10],b". Losses ",s[11])
+        add(mut text,b". Pushes ")
+        num(mut text,s[12])
+        add(mut text,b". Reports include completed rounds only.")
+    }
+    paragraph(mut f,a,text,29,12,6,true)
+}
+priv fn bankroll(mut f:[u16],a:[u8],s:[i32]) {
+    let t=[0u8;64]
+    gfx_title(mut f,a,b"BANKROLL",b"",BG)
+    if s[PAGE]==0 {
+        for i in 0i32..4 {
+            t[0]=0
+            selection(mut t,b"Chips |Deposited |Cashed out |Net ",i)
+            cash(mut t,if i==3 {eng_net(s)} else {s[1+i.to_u64()]},i==3)
+            screen_line(mut f,a,31+22*i,t)
+        }
+    } else {
+        add(mut t,b"Wins ")
+        pair_num(mut t,s[10],b" / losses ",s[11])
+        screen_line(mut f,a,32,t)
+        put(mut t,b"Pushes ")
+        pair_num(mut t,s[12],b" / rounds ",s[9])
+        screen_line(mut f,a,57,t)
+        put(mut t,b"Committed ")
+        cash(mut t,if eng_between(s) {0} else {s[6]-s[7]},false)
+        screen_line(mut f,a,82,t)
+    }
+}
+priv fn rule_screen(mut f:[u16],a:[u8],s:[i32]) {
+    let p=s[PAGE]
+    let t=[0u8;196]
+    if p>=5 {
+        gfx_title(mut f,a,ch(p==5,b"OPTIONAL TABLEMATES",b"RARE SHOE EXHAUSTION"),b"",BG)
+        for i in 0i32..5 {
+            t[0]=0
+            selection(mut t,ch(p==5,
+                b"Up to six other virtual seats.|Basic strategy; flat minimum bets.|Deal clockwise from dealer-left.|Choose your place in the seating.|Review every exposed table hand.",
+                b"If cards run out during a round:|Shuffle only the discard rack.|Held cards are always excluded.|Burn one unseen; reset count epoch.|Finish; full shuffle before next hand."),i)
+            fit_label(mut f,a,8,30+i*17,t,11,WHITE,true)
+        }
+        return
+    }
+    num(mut t,s[31])
+    add(mut t,b"D / ")
+    add(mut t,preset_label(profile_index(s[30])))
+    gfx_title(mut f,a,b"TABLE RULES",t,BG)
+    t[0]=0
+    if p==0 {
+        num(mut t,s[31])
+        add(mut t,ch(s[32]!=0,b" decks / dealer hits soft 17",b" decks / dealer stands soft 17"))
+        screen_line(mut f,a,35,t)
+        put(mut t,b"Blackjack pays ")
+        pair_num(mut t,s[35],b":",s[36])
+        screen_line(mut f,a,63,t)
+        put(mut t,b"Limits ")
+        cash(mut t,s[37],false)
+        add(mut t,b" - ")
+        cash(mut t,s[38],false)
+        screen_line(mut f,a,91,t)
+    } else {
+        selection(mut t,b"Double any initial two cards. Double after split follows the selected profile. Split to four hands; no resplitting aces. Split aces receive one card.|Late surrender returns half the wager after dealer checks for blackjack. Unsplit initial hands only.|US hole card and ace/ten peek. Insurance costs half the original wager and pays 2:1. Basic strategy declines this side bet.|Virtual chips. Fresh session starts at $1000. Saves retain preferences and accuracy; shoe order, active hands and history stay in RAM.",p-1)
+        if p==2 && s[34]==0 {put(mut t,b"Surrender is not available under this table profile.")}
+        paragraph(mut f,a,t,33,13,5,false)
+    }
+}
+priv fn controls_screen(mut f:[u16],a:[u8],page:i32) {
+    let t=[0u8;180]
+    pair_num(mut t,page+1,b" / ",6)
+    gfx_title(mut f,a,ch(page==4,b"OPENING SHORTCUTS",ch(page==5,b"CHART CONTROLS",b"TWO BUTTONS")),t,BG)
+    t[0]=0
+    selection(mut t,b"GREY: hit. BLUE: stand/deal. At results, GREY changes bet for one hand or reviews split hands.|Hold GREY: menu at table; game in menus. Back: one level up. GREY moves; BLUE selects. Double/split/surrender come first.|At the table, hold BLUE to cycle Off, Test, Coach and Guide. Releasing a held button leaves the cards alone.|Count quizzes: GREY minus, BLUE plus; both submit once. Hold GREY cancels the question and returns to the game.|At Cut the Shoe, hold BLUE for deck count. On StickS3, hold GREY for 100% or 10% sound. Release before continuing.|Charts: GREY goes back a page; BLUE goes forward. Hold BLUE for larger sections and the key, or the full overview. Hold GREY for the game.",page)
+    paragraph(mut f,a,t,32,13,5,false)
+}
+priv fn shoe_info(mut f:[u16],a:[u8],s:[i32]) {
+    let t=[0u8;80]
+    gfx_title(mut f,a,b"SHOE INFORMATION",b"Public card quantities / no hidden faces",BG)
+    add(mut t,b"Shoe ")
+    pair_num(mut t,s[17],b" / ",s[31])
+    add(mut t,b" decks / marker ")
+    num(mut t,s[39])
+    add(mut t,b"%")
+    fit_label(mut f,a,8,33,t,12,WHITE,true)
+    let discards=eng_discard_count(s)
+    put(mut t,b"Undealt ")
+    pair_num(mut t,s[31]*52-s[13],b" / held ",s[13]-discards)
+    add(mut t,b" / discard ")
+    num(mut t,discards)
+    fit_label(mut f,a,8,57,t,11,WHITE,true)
+    put(mut t,b"Exceptional discard refills ")
+    num(mut t,s[26])
+    fit_label(mut f,a,8,81,t,11,MUTED,true)
+    fit_label(mut f,a,8,105,ch(eng_needs_shuffle(s),b"Full shuffle before next round",b"Finish ordinary rounds before shuffle"),10,GOLD,true)
+    gfx_footer(mut f,a,b"BLUE: BACK")
+}
+priv fn seat_pages(s:[i32])->i32 {
+    let pages=0i32
+    for place in 0i32..s[23]+1 {
+        let owner=eng_owner(s,place)
+        for i in 0i32..s[eng_header(owner)] {pages+=imax(1,(s[eng_hand(4*owner+i)]+3)/4)}
+    }
+    pages
+}
+priv fn seat_cards(mut f:[u16],a:[u8],s:[i32]) {
+    gfx_title(mut f,a,b"VISIBLE TABLE CARDS",b"",BG)
+    let page=s[PAGE]
+    for place in 0i32..s[23]+1 {
+        let owner=eng_owner(s,place)
+        for i in 0i32..s[eng_header(owner)] {
+            let h=eng_hand(4*owner+i)
+            let n=imax(1,(s[h]+3)/4)
+            if page<n {
+                let t=[0u8;80]
+                add(mut t,b"Seat ")
+                num(mut t,place+1)
+                if owner==0 {add(mut t,b" (YOU)")}
+                add(mut t,b" / hand ")
+                pair_num(mut t,i+1,b" / ",s[PAGE]+1)
+                add(mut t,b"/")
+                num(mut t,seat_pages(s))
+                fit_label(mut f,a,8,23,t,10,GOLD,true)
+                for j in 0i32..imin(4,s[h]-page*4) {card(mut f,a,8+j*56,36,s[h+12+(page*4+j).to_u64()],false,s[BACK])}
+                return
+            }
+            page-=n
+        }
+    }
+    fit_label(mut f,a,8,51,b"No table cards dealt yet",15,WHITE,true)
+}
+priv fn review_cards(mut f:[u16],a:[u8],s:[i32]) {
+    let t=[0u8;64]
+    let g=s[CARD_GROUP]
+    let dealer=g==s[15]
+    gfx_title(mut f,a,ch(dealer,b"DEALER CARDS",b"PLAYER CARDS"),b"Only exposed faces are available",BG)
+    let h=if dealer {256u64} else {eng_hand(g)}
+    let visible=if dealer && s[19]==0 {1i32} else {s[h]}
+    for i in 0i32..imin(4,visible-s[CARD_PAGE]*4) {
+        card(mut f,a,13+55*i,37,s[h+12+(s[CARD_PAGE]*4+i).to_u64()],true,s[BACK])
+    }
+    put(mut t,b"Group ")
+    pair_num(mut t,g+1,b" / ",s[15]+1)
+    label(mut f,a,8,108,t,10,MUTED,false,0)
+}
+priv fn draw_info(mut f:[u16],a:[u8],s:[i32]) {
+    let v=s[VIEW]
+    if v==V_NOTICE {
+        gfx_title(mut f,a,b"TABLE NOTICE",b"",BG)
+        paragraph(mut f,a,notice_text(s[NOTICE_ID]),42,15,4,false)
+        gfx_footer(mut f,a,b"BLUE: RETURN")
+    } else if v==V_NEW_SESSION_CONFIRM || v==V_RESET_STATS_CONFIRM {confirmation(mut f,a,s)}
+    else if v==V_REFILL {
+        gfx_title(mut f,a,b"ADD VIRTUAL CHIPS",b"",BG)
+        label(mut f,a,8,37,b"REFILL $1000",23,GOLD,true,0)
+        screen_line(mut f,a,75,b"Session totals retain deposits")
+        gfx_footer(mut f,a,b"BLUE: REFILL   HOLD GREY: GAME")
+    } else if v==V_SHOE_INFO {shoe_info(mut f,a,s)}
+    else if v==V_CARDS || v==V_SEAT_CARDS {
+        if v==V_CARDS {review_cards(mut f,a,s)} else {seat_cards(mut f,a,s)}
+        gfx_footer(mut f,a,b"GREY: CARDS   BLUE: BACK")
+    } else if v==V_RULES || v==V_TRAINING_MODES || v==V_SESSION_OVERVIEW || v==V_CONTROLS || v==V_BANKROLL {
+        if v==V_RULES {rule_screen(mut f,a,s)}
+        else if v==V_CONTROLS {controls_screen(mut f,a,s[PAGE])}
+        else if v==V_BANKROLL {bankroll(mut f,a,s)}
+        else {overview(mut f,a,s)}
+        gfx_footer(mut f,a,b"GREY: PAGE   BLUE: BACK")
+    } else {training_screen(mut f,a,s)}
+}

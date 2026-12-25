@@ -1,0 +1,184 @@
+namespace trainer
+
+priv fn chart_paper() -> u16 { rgb(7,11,18) }
+priv fn chart_white() -> u16 { rgb(235,238,239) }
+priv fn chart_gold() -> u16 { rgb(223,192,116) }
+priv fn chart_muted() -> u16 { rgb(161,172,184) }
+priv fn chart_ink() -> u16 { rgb(11,20,26) }
+
+// Store only the first and last values in each row. Adjacent labels may
+// merge only if all ten cells and their fallback plays are identical.
+priv fn chart_ranges(mut rows: [u8], r: ChartRules, cat: i32) -> i32 {
+    let first = match cat { 0=>4i32, 1=>12, _=>2 }
+    let last = if cat==2 { 11i32 } else { 20i32 }
+    let n = 0i32
+    for v in first..last+1 {
+        let slot = (2*n).to_u64()
+        if n > 0 {
+            let prev = rows[slot-2].to_i32()
+            let same = (cat == 0 && ((prev == 4 && v <= 8) || prev >= 17))
+                || (cat == 1 && prev == 13 && v == 14)
+            if same {
+                for up in 2i32..12 {
+                    if chart_cell(r,cat,prev,up) != chart_cell(r,cat,v,up) { same = false; break }
+                }
+            }
+            if same { rows[slot-1] = v.to_u8(); continue }
+        }
+        rows[slot] = v.to_u8()
+        rows[slot+1] = v.to_u8()
+        n += 1
+    }
+    n
+}
+
+priv fn chart_portrait(mut f: [u16], a: [u8], x: i32, y: i32, msg: [u8], size: i32,
+                       color: u16, bold: bool, clip_x: i32, w: i32, h: i32) {
+    let pt = chart_fit(a,msg,size,bold,w,h,7)
+    portrait_label(mut f,a,x,y,msg,pt,color,bold,1,clip_x,y,w,h)
+}
+
+priv fn chart_full(mut f: [u16], a: [u8], r: ChartRules) {
+    fill(mut f,chart_paper())
+    chart_portrait(mut f,a,67,1,b"BASIC STRATEGY",9,chart_gold(),true,2,131,11)
+    let rules = [0u8;64]
+    chart_context(mut rules,r,true)
+    chart_portrait(mut f,a,67,12,rules,7,chart_muted(),false,2,131,9)
+    let rows = [0u8;34]
+    let count = chart_ranges(mut rows,r,0) + chart_ranges(mut rows,r,1) + chart_ranges(mut rows,r,2)
+    let y = if count > 30 { 28i32 } else { 30i32 }
+    let you = 26-(tw(a,b"YOU",7,false)+1)/2
+    chart_portrait(mut f,a,you,y-8,b"YOU",7,chart_white(),false,1,26,7)
+    for col in 0i32..10 {
+        let x = 30+col*10
+        chart_portrait(mut f,a,x+4,y-8,chart_up(col+2),7,chart_white(),false,x,9,7)
+    }
+    for cat in 0i32..3 {
+        let n = chart_ranges(mut rows,r,cat)
+        for i in 0i32..n {
+            let j = (2*i).to_u64()
+            let first = rows[j].to_i32()
+            let text = [0u8;16]
+            chart_name(mut text,cat,first,rows[j+1].to_i32())
+            let cx = 26-(tw(a,text,7,false)+1)/2
+            chart_portrait(mut f,a,cx,y,text,7,chart_white(),false,1,26,6)
+            for col in 0i32..10 {
+                let x = 30+col*10
+                let cell = chart_cell(r,cat,first,col+2)
+                portrait_rect(mut f,x,y,9,5,chart_color(cell))
+                chart_portrait(mut f,a,x+4,y,chart_code(cell),7,chart_ink(),false,x,9,6)
+            }
+            y += 6
+        }
+        if cat != 2 {
+            portrait_rect(mut f,30,y,99,1,rgb(71,82,92))
+            y += 1
+        }
+    }
+    chart_portrait(mut f,a,67,216,b"H HIT  S STAND  P SPLIT",8,gfx_white(),true,2,131,8)
+    chart_portrait(mut f,a,67,224,b"D DOUBLE  R SURRENDER",8,gfx_white(),true,2,131,8)
+    chart_portrait(mut f,a,67,232,b"h/s/p FALLBACK  A,A* NO SPLIT",8,gfx_white(),true,2,131,8)
+}
+
+priv fn chart_landscape(mut f: [u16], a: [u8], x: i32, y: i32, msg: [u8], size: i32,
+                        color: u16, bold: bool, w: i32, h: i32) {
+    label(mut f,a,x,y,msg,chart_fit(a,msg,size,bold,w,h,7),color,bold,1)
+}
+
+priv fn chart_zoom_grid(mut f: [u16], a: [u8], r: ChartRules, page: i32) {
+    let cat = page/2
+    let rows = [0u8;34]
+    let count = chart_ranges(mut rows,r,cat)
+    // Keep six full rows visible, overlapping the first page when necessary.
+    let start = imin((page%2)*6,imax(0,count-6))
+    let you = 30-(tw(a,b"YOU",8,false)+1)/2
+    chart_landscape(mut f,a,you,31,b"YOU",8,chart_white(),false,30,10)
+    for col in 0i32..10 {
+        chart_landscape(mut f,a,45+20*col,31,chart_up(col+2),10,chart_white(),false,19,11)
+    }
+    for i in 0i32..6 {
+        let j = ((start+i)*2).to_u64()
+        let y = 42+12*i
+        let first = rows[j].to_i32()
+        let name = [0u8;16]
+        chart_name(mut name,cat,first,rows[j+1].to_i32())
+        let cx = 30-(tw(a,name,11,false)+1)/2
+        chart_landscape(mut f,a,cx,y,name,11,chart_white(),false,30,11)
+        for col in 0i32..10 {
+            let x = 36+col*20
+            let cell = chart_cell(r,cat,first,col+2)
+            rect(mut f,x,y,19,11,chart_color(cell))
+            chart_landscape(mut f,a,x+9,y,chart_code(cell),11,chart_ink(),false,19,11)
+        }
+    }
+}
+
+priv fn chart_zoom(mut f: [u16], a: [u8], r: ChartRules, page: i32) {
+    fill(mut f,chart_paper())
+    let heading = [0u8;64]
+    if page < 6 { add(mut heading,chart_topic(page/2)) }
+    else { selection(mut heading,b"KEY: HIT / DOUBLE|KEY: SPLITTING|KEY: SURRENDER",page-6) }
+    add(mut heading,b"  ")
+    pair_num(mut heading,page+1,b"/",9)
+    chart_landscape(mut f,a,120,1,heading,14,chart_gold(),true,234,17)
+    let ctx = [0u8;64]
+    chart_context(mut ctx,r,false)
+    chart_landscape(mut f,a,120,19,ctx,9,chart_muted(),false,234,11)
+    if page < 6 { chart_zoom_grid(mut f,a,r,page) }
+    else {
+        for i in 0i32..6 {
+            chart_landscape(mut f,a,120,34+i*13,chart_legend(page-6,i,r.das),11,chart_white(),false,232,13)
+        }
+    }
+    chart_landscape(mut f,a,120,118,b"GREY: PREV   BLUE: NEXT",8,chart_muted(),false,232,8)
+    chart_landscape(mut f,a,120,127,b"HOLD BLUE: FULL   HOLD GREY: GAME",8,chart_muted(),false,232,8)
+}
+
+priv fn chart_basic_label(mut f: [u16], a: [u8], x: i32, y: i32, msg: [u8], size: i32,
+                          color: u16, bold: bool, width: i32) {
+    let pt = size
+    while pt > 7 && tw(a,msg,pt,bold) > width { pt -= 1 }
+    label(mut f,a,x,y,msg,pt,color,bold,1)
+}
+
+priv fn chart_basic(mut f: [u16], a: [u8], r: ChartRules, page: i32) {
+    let cat = if page < 4 { 0i32 } else if page < 6 { 1i32 } else if page < 8 { 2i32 } else { 3i32 }
+    let heading = [0u8;64]
+    add(mut heading,chart_topic(cat))
+    add(mut heading,b"  ")
+    pair_num(mut heading,page+1,b"/",11)
+    let ctx = [0u8;64]
+    chart_context(mut ctx,r,false)
+    fill(mut f,gfx_bg())
+    chart_basic_label(mut f,a,120,1,heading,14,gfx_gold(),true,232)
+    chart_basic_label(mut f,a,120,19,ctx,9,gfx_muted(),false,232)
+    if page < 8 {
+        let first = match cat { 0=>4+5*page, 1=>12+5*(page-4), _=>2+5*(page-6) }
+        let count = imin(5,21-first)
+        chart_basic_label(mut f,a,18,34,b"YOU",8,gfx_muted(),true,30)
+        for col in 0i32..10 {
+            chart_basic_label(mut f,a,45+20*col,34,chart_up(col+2),10,gfx_muted(),true,18)
+        }
+        for i in 0i32..count {
+            let y = 48+13*i
+            let row = first+i
+            let name = [0u8;16]
+            chart_name(mut name,cat,row,row)
+            rect(mut f,3,y-1,234,13,if i%2 == 0 {gfx_panel()} else {gfx_dark()})
+            chart_basic_label(mut f,a,18,y,name,10,gfx_white(),true,31)
+            for col in 0i32..10 {
+                let cell = chart_cell(r,cat,row,col+2)
+                chart_basic_label(mut f,a,45+20*col,y,chart_code(cell),11,chart_color(cell),true,18)
+            }
+        }
+        let note = [0u8;64]
+        selection(mut note,b"Rh/Rs: surrender or H/S. Pairs first.|Dh/Ds: double or H/S. A,A*: no split.|P: split, else use total. Rp: R/P/H.",cat)
+        chart_basic_label(mut f,a,120,113,note,7,gfx_muted(),false,232)
+    } else {
+        for i in 0i32..6 {
+            chart_basic_label(mut f,a,120,35+i*13,chart_legend(page-8,i,r.das),11,gfx_white(),false,228)
+        }
+    }
+    rect(mut f,0,121,240,14,gfx_line())
+    chart_basic_label(mut f,a,120,125,b"GREY <   HOLD GREY: GAME   > BLUE",8,gfx_muted(),false,232)
+}

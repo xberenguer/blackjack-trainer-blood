@@ -1,0 +1,72 @@
+namespace trainer
+
+test "drill mix uses the separate RNG and honors every profile gate" {
+    let s=[0i32;21504]
+    assert boot(mut s,109,0,7)==1
+    let lo=s[41]
+    let hi=s[42]
+    let available=0i32
+    let rejected=0i32
+    for profile in 0i32..6 {
+        for target in 0i32..31 {
+            for mix in 1i32..4 {
+                s[DRILL_TARGET]=target
+                s[DRILL_MIX]=mix
+                s[DRILL_PROFILE]=profile
+                drill_start(mut s,false)
+                if s[VIEW]==V_NOTICE {
+                    assert s[NOTICE_ID]==32
+                    rejected+=1
+                } else {
+                    let code=target+32*profile+256*(mix-1)
+                    assert s[VIEW]==V_DEVIATION_QUESTION && s[DRILL_Q+2]==code
+                    assert (drill_mask(code)&(1i32<<drill_best(code)))!=0
+                    available+=1
+                }
+            }
+        }
+    }
+    assert available==468 && rejected==90
+    s[DRILL_TARGET]=31
+    s[DRILL_MIX]=0
+    for i in 0i32..200 {drill_start(mut s,false)
+        assert s[VIEW]==V_DEVIATION_QUESTION}
+    assert s[41]==lo && s[42]==hi && s[13]==0 && s[6403]==0
+    assert drill_rc(28+256)== -5 && drill_rc(28+256)/3== -1
+    assert drill_rc(9+256)==1 && drill_rc(16+256)== -1
+}
+
+test "assisted answers do not change replay or first-answer accuracy" {
+    let s=[0i32;21504]
+    assert boot(mut s,109,0,7)==1
+    s[DRILL_TARGET]=30
+    s[DRILL_MIX]=2
+    drill_start(mut s,false)
+    assert drill_best(s[DRILL_Q+2])==1
+    drill_event(mut s,TAP_B)
+    assert s[VIEW]==V_DEVIATION_RESULT && s[6548]==1 && s[6550]==1
+    drill_submit(mut s,1)
+    assert s[6548]==1
+    drill_start(mut s,false)
+    for i in 0i32..3 {drill_event(mut s,TAP_G)}
+    drill_event(mut s,TAP_B)
+    assert s[VIEW]==V_DEVIATION_REFERENCE && s[DRILL_Q+3]==8
+    drill_event(mut s,TAP_B)
+    assert s[SELECTED]==3
+    drill_submit(mut s,0)
+    assert s[6548]==2 && s[6550]==1 && s[6551]==1
+    s[DRILL_TARGET]=2
+    s[DRILL_PROFILE]=1
+    drill_start(mut s,true)
+    assert s[DRILL_Q+1]==1 && s[DRILL_Q+2]==286
+    drill_submit(mut s,1)
+    assert s[6676]==1 && s[6677]==1 && s[6548]==2 && s[6550]==1
+    for i in 0i32..130 {
+        drill_start(mut s,false)
+        drill_submit(mut s,1)
+    }
+    assert s[6403]==128
+    assert s[drill_entry(s,0)]==133 && s[drill_entry(s,127)]==6
+    drill_clear(mut s)
+    assert s[6403]==0 && s[6548]==0 && s[6676]==0 && s[6402]==133
+}

@@ -1,0 +1,300 @@
+namespace trainer
+
+// Menus keep a visible cursor. bj_focus supplies the corresponding protocol ID.
+priv fn extra_move(s:[i32],index:i32)->i32 {
+    if busy(s) || s[0]!=3 { return -1 }
+    let m=eng_legal(s)
+    let k=0i32
+    for id in 2i32..5 {
+        if (m & (1i32<<id))!=0 {
+            if k==index { return id }
+            k+=1
+        }
+    }
+    -1
+}
+priv fn extra_count(s:[i32])->i32 {
+    if busy(s) || s[0]!=3 { return 0 }
+    let mask=eng_legal(s)
+    (mask>>2 & 1)+(mask>>3 & 1)+(mask>>4 & 1)
+}
+priv fn list_title(v:i32)->[u8] {
+    match v {
+        V_MENU=>b"MENU", V_TRAINING=>b"TRAINING", V_SETTINGS=>b"SETTINGS",
+        V_REFERENCE=>b"CHARTS & GUIDE", V_DISPLAY=>b"DISPLAY", V_SOUND=>b"SOUND",
+        V_SOUND_CATEGORIES=>b"SOUND CATEGORIES", V_SOUND_TESTS=>b"TEST SOUNDS",
+        V_SESSION_MENU=>b"SESSION", V_TABLE_MENU=>b"TABLE", V_ANALYSIS_MENU=>b"SESSION ANALYSIS",
+        V_BANKROLL_MENU=>b"BANKROLL", V_PRACTICE_MENU=>b"PRACTICE", V_ADVICE_MENU=>b"ADVICE & EV",
+        V_PROGRESS_MENU=>b"PROGRESS", V_LIVE_COUNTS=>b"LIVE COUNTS", V_HAND_PROGRESS=>b"HAND PLAY",
+        V_COUNT_PROGRESS=>b"COUNTING", V_WAGER_PROGRESS=>b"BET SIZING", V_DEVIATION_PROGRESS=>b"DEVIATIONS",
+        V_COUNT_PRACTICE=>b"COUNTING PRACTICE", V_WAGER_PRACTICE=>b"BET SIZING",
+        V_DEVIATION_PRACTICE=>b"DEVIATION PRACTICE", V_WAGER=>b"SELECT WAGER",
+        V_AMOUNT=>b"CUSTOM WAGER", V_TABLE_SEATS=>b"TABLE SEATING", V_PROFILE=>b"TABLE PROFILE",
+        V_PROFILE_PRESET=>b"CHOOSE PRESET", V_PROFILE_DEPTH=>b"DEALER CUT DEPTH",
+        V_LONG_RUN_EV_SETUP=>b"SIMULATION SETUP", _=>b""
+    }
+}
+priv fn list_rows(v:i32)->[u8] {
+    match v {
+        V_MENU=>b"Back to game|Bet >|Training >|Charts & guide >|Table >|Session >|Settings >",
+        V_TRAINING=>b"Mode: |Strategy: |Live counts >|Practice >|Progress >|Advice & EV >|Back",
+        V_REFERENCE=>b"Strategy charts >|Read a chart >|Counting guide >|Betting guide >|Count deviations >|Expected results >|Controls >|Training modes >|Back",
+        V_SETTINGS=>b"Display >|Sound >|Speed: |Back",
+        V_SOUND=>b"Master sound: |Volume: |Categories >|Test sounds >|Back",
+        V_DISPLAY=>b"Brightness: |Screen: |Colors >|Back",
+        V_SOUND_CATEGORIES=>b"Menus: |Cards: |Results: |Back",
+        V_SOUND_TESTS=>b"Deal|Win|Menu|Back",
+        V_TABLE_MENU=>b"Table setup >|Current rules >|Shoe info >|Review cards >|Back",
+        V_SESSION_MENU=>b"Overview >|Reports >|Bankroll >|New session >|Back",
+        V_ANALYSIS_MENU=>b"Session statistics >|Net history >|Round records >|Decision accuracy >|Decision EV >|Decision history >|About these reports >|Back",
+        V_BANKROLL_MENU=>b"Balance details >|Add $1000|Add $10,000|Add $100,000|Back",
+        V_LIVE_COUNTS=>b"Normal play: |Guide mode: |Count info >|Back",
+        V_PRACTICE_MENU=>b"Counting >|Bet sizing >|Deviations >|Back",
+        V_PROGRESS_MENU=>b"Hand play >|Counting >|Bet sizing >|Deviations >|Reset training stats >|Back",
+        V_HAND_PROGRESS | V_COUNT_PROGRESS | V_WAGER_PROGRESS | V_DEVIATION_PROGRESS=>b"Accuracy >|History >|Back",
+        V_ADVICE_MENU=>b"Hint >|Action EV >|EV review >|Back",
+        V_COUNT_PRACTICE=>b"Running count >|Decks remaining >|True count >|Back",
+        V_WAGER_PRACTICE=>b"Automatic questions: |Practice now >|Bet ramp >|Back",
+        V_DEVIATION_PRACTICE=>b"Practice now >|Target: |Mix: |Rules: |Replay last mistake >|Policy >|Back",
+        V_WAGER=>b"Wager |Wager |Wager |Wager |Custom wager|Return",
+        V_AMOUNT | V_PROFILE_AMOUNT=>b"Add |Subtract |Add |Subtract |Accept amount",
+        V_PROFILE=>b"Choose preset|Minimum: |Maximum: |Dealer cut: ||Review table cards|Apply profile|Return",
+        V_PROFILE_PRESET=>b"|||||||",
+        V_PROFILE_DEPTH=>b"50%|60%|70%|75%|80%|85%|90%|Return",
+        V_TABLE_SEATS=>b"Other seats: |Your place: |Apply seating / fresh shoe|Review table cards|Return to profile",
+        _=>b""
+    }
+}
+priv fn list_count(s:[i32])->i32 {
+    let v=s[VIEW]
+    if v==V_MENU { return 7+extra_count(s) }
+    let names=list_rows(v)
+    if names.len()==0 { return 0 }
+    let count=1i32
+    for i in 0u64..names.len() { if names[i]==124 { count+=1 } }
+    count
+}
+@export("bj_focus")
+pub fn focus(s:[i32])->i32 {
+    if s.len()!=21504 {return -1}
+    let v=s[VIEW]
+    let i=s[SELECTED]
+    if v==V_MENU {
+        let n=extra_count(s)
+        return n+match i-n {3=>14i32,4=>11,5=>12,6=>3,_=>i-n}
+    }
+    match v {
+        V_REFERENCE=>match i {0=>8,1=>12,2=>4,3=>5,4=>6,5=>9,6=>10,7=>11,_=>7},
+        V_TRAINING=>if i<=1 { i } else if i==6 {10} else {i+9},
+        V_DISPLAY=>match i {2=>4,3=>2,_=>i},
+        V_SETTINGS=>if i==3 {6} else {i},
+        V_SOUND=>match i {2=>9,3=>10,4=>8,_=>i},
+        V_BANKROLL_MENU=>match i {2=>3,3=>4,4=>2,_=>i},
+        V_SESSION_MENU=>if i==4 {5} else {i},
+        V_PROGRESS_MENU=>match i {4=>5,5=>4,_=>i},
+        V_COUNT_PRACTICE=>if i==3 {6} else {i},
+        V_WAGER_PRACTICE=>if i>1 {i+2} else {i},
+        V_DEVIATION_PRACTICE=>match i {4=>5,5=>7,6=>8,_=>i},
+        _=>i
+    }
+}
+priv fn go(mut s:[i32],view:i32,cursor:i32) {
+    let old=s[VIEW]
+    if home_view(view) { s[RETURN_TO]=if view==V_ROUND_REVIEW { V_TABLE } else { view } }
+    if view!=V_CUT && view!=V_OPENING_DECKS { s[OPENING]=0
+        s[VOLUME_TILL]=0
+    }
+    if view==V_TABLE && old!=V_TABLE { s[REVEAL_AT]=s[NOW] }
+    s[VIEW]=view
+    s[SELECTED]=cursor
+    s[PAGE]=0
+    s[CLOCK]=s[NOW]
+}
+priv fn home_view(v:i32)->bool {
+    v==V_TABLE || v==V_CUT || v==V_BURN || v==V_COACH_CHECK || v==V_ROUND_REVIEW || v==V_SUMMARY
+}
+priv fn resume_table(mut s:[i32]) {
+    let target=if s[0]==0 { V_CUT } else { V_TABLE }
+    go(mut s,target,0)
+}
+priv fn root_row(mut s:[i32],i:i32) {
+    let row=extra_count(s)+i
+    go(mut s,V_MENU,row)
+}
+priv fn notice(mut s:[i32],msg:i32,v:i32,row:i32) {
+    s[NOTICE_ID]=msg
+    s[NOTICE_BACK]=v
+    s[NOTICE_FOCUS]=row
+    go(mut s,V_NOTICE,0)
+    // A notice exposes the protocol row, while the return cursor is visual.
+    s[PAGE]=if v==V_BANKROLL_MENU && row>=2 && row<=3 {row+1}
+        else if v==V_PROGRESS_MENU && row==4 {5} else {row}
+}
+priv fn notice_text(id:i32)->[u8] {
+    match id {
+        1=>b"Finish the round to change wagers",2=>b"Change strategy between rounds",
+        3=>b"Finish the round first",4=>b"Not enough chips for this wager",
+        5=>b"Change profiles between rounds",6=>b"No revealed cards to review",
+        7=>b"Tablemates need 6 or 8 decks",8=>b"Select a training mode first",
+        9=>b"Hints are available during your turn",10=>b"Action EV needs a fully revealed turn",
+        11=>b"Finish the round before adding money",12=>b"Bankroll limit reached",
+        13=>b"Finish dealing before count info",14=>b"Finish dealing before shoe info",
+        15=>b"Profile unavailable; finish the round",16=>b"Seating changes need a finished round",
+        17=>b"Wager is outside table limits",18=>b"Finish dealing before a count drill",
+        19=>b"Discard rack shuffled. Held cards excluded. Unseen burn; new count epoch.",
+        20=>b"Count drill unavailable here",21=>b"Wager practice needs a predeal checkpoint",
+        22=>b"Change wager training between rounds",23=>b"Change example ramp between rounds",
+        24=>b"Use a legal $5 wager within bankroll",25=>b"Predeal checkpoint changed; start again",
+        26=>b"Wager no longer fits the table",27=>b"Refill unavailable",
+        28=>b"Finish dealing before viewing a hint",
+        30=>b"Finish dealing before a drill",31=>b"No unassisted mistakes in history",
+        32=>b"Target is unavailable under these rules",33=>b"Drill counter limit reached",
+        _=>b"Finish the round first"
+    }
+}
+priv fn chart_id(s:[i32])->i32 {
+    profile_index(s[30])*3+yes(s[31]>=6)+yes(s[31]==8)
+}
+priv fn options(mut s:[i32],ev:i32)->bool {
+    let v=s[VIEW]
+    let i=s[SELECTED]
+    let grey=ev==TAP_G
+    if v==V_AUDIO_VOLUME {
+        let k=s[VOLUME]
+        if ev==HOLD_B {sound(mut s,2,true)
+            return true}
+        else if grey { s[VOLUME]=if k<=10 {imax(0,k-1)} else {(k-1)/5*5} }
+        else if ev==TAP_B { s[VOLUME]=if k<10 {k+1} else {imin(100,(k/5+1)*5)} }
+        sound(mut s,0,false)
+        return true
+    }
+    if v==V_BRIGHTNESS {
+        let n=clamp_i(br_percent(s)+if grey {-5i32} else {5i32},8,100)
+        s[BRIGHT]=(n*255+50)/100
+        sound(mut s,0,false)
+        return true
+    }
+    if v==V_CARD_BACK_PREVIEW {
+        if i==2 && ev==HOLD_B {cycle(mut s)
+            return true}
+        sound(mut s,yes(ev==HOLD_B),false)
+        if grey { s[SELECTED]=(i+1)%3 }
+        else if i==2 {go(mut s,V_DISPLAY,2)}
+        else {
+            let field=if i==0 {BACKGROUND} else {BACK}
+            s[field]=if ev==HOLD_B {4} else if s[field]>=3 {0} else {s[field]+1}
+        }
+        return true
+    }
+    // These grouped actions emit the move after changing the selected value.
+    // In particular, the Menus switch applies to its own click.
+    if ev==TAP_B && (v==V_SOUND_CATEGORIES || v==V_BANKROLL_MENU || (v==V_TRAINING && i==0)) {
+        list_action(mut s)
+        sound(mut s,0,false)
+        return true
+    }
+    false
+}
+priv fn list_action(mut s:[i32]) {
+    let v=s[VIEW]
+    let i=s[SELECTED]
+    let safe=eng_between(s) && !busy(s)
+    if v==V_MENU {
+        let offset=extra_count(s)
+        if i<offset {
+            let act=extra_move(s,i)
+            go(mut s,V_TABLE,0)
+            choose(mut s,act)
+        } else {
+            let target=match i-offset {0=>s[RETURN_TO],1=>V_WAGER,2=>V_TRAINING,3=>V_REFERENCE,4=>V_TABLE_MENU,5=>V_SESSION_MENU,_=>V_SETTINGS}
+            if target==V_WAGER && !safe { notice(mut s,1,V_MENU,0) }
+            else { go(mut s,target,0) }
+        }
+    } else if v==V_SETTINGS {
+        if i==0 {go(mut s,V_DISPLAY,0)} else if i==1 {go(mut s,V_SOUND,0)}
+        else if i==2 { s[FAST]=1-s[FAST] } else {root_row(mut s,6)}
+    } else if v==V_DISPLAY {
+        if i==0 {go(mut s,V_BRIGHTNESS,0)} else if i==1 {s[FLIP]=1-s[FLIP]}
+        else if i==2 {go(mut s,V_CARD_BACK_PREVIEW,0)} else {go(mut s,V_SETTINGS,0)}
+    } else if v==V_SOUND {
+        if i==0 {s[MASTER]=1-s[MASTER]
+            if s[MASTER]==0 { s[AUDIO_N]=0 } else { sound(mut s,1,false) }
+        } else if i==1 {go(mut s,V_AUDIO_VOLUME,0)}
+        else if i==2 {go(mut s,V_SOUND_CATEGORIES,0)}
+        else if i==3 {go(mut s,V_SOUND_TESTS,0)}
+        else {go(mut s,V_SETTINGS,1)}
+    } else if v==V_SOUND_CATEGORIES {
+        if i<3 { s[MASK]=s[MASK] ^ (1i32<<i) } else {go(mut s,V_SOUND,2)}
+    } else if v==V_SOUND_TESTS {
+        if i<3 {sound(mut s,match i {0=>2,1=>5,_=>1},true)} else {go(mut s,V_SOUND,3)}
+    } else if v==V_TRAINING {
+        if i==0 {cycle(mut s)}
+        else if i==1 {
+            if safe {s[POLICY]=1-s[POLICY]} else {notice(mut s,2,V_TRAINING,1)}
+        } else if i==6 {root_row(mut s,2)}
+        else {go(mut s,match i {2=>V_LIVE_COUNTS,3=>V_PRACTICE_MENU,4=>V_PROGRESS_MENU,_=>V_ADVICE_MENU},0)}
+    } else if v==V_LIVE_COUNTS {
+        if i==0 {s[COUNT]=(s[COUNT]+1)%3}
+        else if i==1 {s[GUIDE_COUNT]=(s[GUIDE_COUNT]+1)%3}
+        else if i==2 {
+            if busy(s) {notice(mut s,13,V_LIVE_COUNTS,2)}
+            else {s[SHOWN_HELP]=1
+                s[AID]=7
+                go(mut s,V_COUNT_INFO,0)}
+        } else {go(mut s,V_TRAINING,2)}
+    } else if v==V_REFERENCE {
+        if i==0 { let id=chart_id(s)
+            go(mut s,V_FULL_STRATEGY_CHART,0)
+            s[PAGE]=id
+        } else if i==1 {go(mut s,V_CHART_GUIDE,0)}
+        else if i<=4 {s[SHOWN_HELP]=1
+            go(mut s,V_COUNT_REFERENCE,0)
+            s[PAGE]=(i-2)*3
+        } else if i==5 {open_study(mut s)}
+        else if i==6 {go(mut s,V_CONTROLS,0)}
+        else if i==7 {go(mut s,V_TRAINING_MODES,0)}
+        else {root_row(mut s,3)}
+    } else if v==V_SESSION_MENU {
+        if i==0 {go(mut s,V_SESSION_OVERVIEW,0)}
+        else if i==1 {go(mut s,V_ANALYSIS_MENU,0)}
+        else if i==2 {go(mut s,V_BANKROLL_MENU,0)}
+        else if i==3 {
+            if safe {go(mut s,V_NEW_SESSION_CONFIRM,0)} else {notice(mut s,3,V_SESSION_MENU,3)}
+        } else {root_row(mut s,5)}
+    } else if v==V_ANALYSIS_MENU {
+        if i==7 {go(mut s,V_SESSION_MENU,1)} else {go(mut s,V_ANALYSIS_SUMMARY+i,0)
+            session_enter(mut s)}
+    } else if v==V_BANKROLL_MENU {
+        if i==0 {go(mut s,V_BANKROLL,0)}
+        else if i==4 {go(mut s,V_SESSION_MENU,2)}
+        else if !safe {notice(mut s,11,V_BANKROLL_MENU,i)}
+        else if eng_buy(mut s,match i {1=>100000,2=>1000000,_=>10000000}) {sound(mut s,4,false)}
+        else {notice(mut s,12,V_BANKROLL_MENU,i)}
+    } else if v==V_PRACTICE_MENU {
+        if i==3 {go(mut s,V_TRAINING,3)}
+        else {go(mut s,match i {0=>V_COUNT_PRACTICE,1=>V_WAGER_PRACTICE,_=>V_DEVIATION_PRACTICE},0)}
+    } else if v==V_PROGRESS_MENU {
+        if i==5 {go(mut s,V_TRAINING,4)}
+        else if i==4 { if safe {go(mut s,V_RESET_STATS_CONFIRM,0)} else {notice(mut s,3,V_PROGRESS_MENU,4)} }
+        else {go(mut s,V_HAND_PROGRESS+i,0)}
+    } else if v>=V_HAND_PROGRESS && v<=V_DEVIATION_PROGRESS {
+        if i==2 {go(mut s,V_PROGRESS_MENU,v-V_HAND_PROGRESS)}
+        else {
+            let first=match v {V_HAND_PROGRESS=>V_TRAINING_STATS,V_COUNT_PROGRESS=>V_COUNT_STATS,V_WAGER_PROGRESS=>V_WAGER_STATS,_=>V_DEVIATION_STATS}
+            go(mut s,first+i,0)
+            if i==1 && v==V_HAND_PROGRESS && (s[0]==2 || s[0]==3) {s[SHOWN_HELP]=1}
+            if i==1 && (v==V_COUNT_PROGRESS || v==V_WAGER_PROGRESS) {practice_history(mut s)}
+        }
+    } else if v==V_ADVICE_MENU {
+        if i==3 {go(mut s,V_TRAINING,5)}
+        else if i==2 {s[SHOWN_HELP]=1
+            go(mut s,V_EV_REVIEW,0)}
+        else if i==0 && s[MODE]==0 {notice(mut s,8,V_ADVICE_MENU,0)}
+        else if i==0 && busy(s) {notice(mut s,28,V_ADVICE_MENU,0)}
+        else if busy(s) || (s[0]!=2 && s[0]!=3) {notice(mut s,9+i,V_ADVICE_MENU,i)}
+        else {s[SHOWN_HELP]=1
+            go(mut s,if i==0 {V_HINT} else {V_ACTION_EV},0)}
+    } else if v==V_COUNT_PRACTICE || v==V_WAGER_PRACTICE || v==V_DEVIATION_PRACTICE {
+        practice_pick(mut s,v,i)
+    } else { table_pick(mut s,v,i) }
+}

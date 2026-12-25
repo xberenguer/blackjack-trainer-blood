@@ -1,0 +1,57 @@
+{
+  "upstream": {
+    "repository": "xberenguer/blackjack-trainer",
+    "tag": "v0.12.24",
+    "commit": "60b75ea58fa9351d547349acd54545d49a634e3b",
+    "published": "2026-12-08T20:28:13Z",
+    "files": {
+      "blackjack-sticks3-app.bin": {
+        "bytes": 3390432,
+        "sha256": "c145e3d12a5a49bfdc915745d611f1fbb0a141d477ee78e3d39584b8c4e74e0c"
+      },
+      "blackjack-sticks3-install.bin": {
+        "bytes": 3455968,
+        "sha256": "f32d810afb4d8318afd95eaf65248cbd80cb03457433eaa600f27a3c35ebc89a"
+      },
+      "flasher-release.json": {
+        "bytes": 4450,
+        "sha256": "b1ec7685ded603b9d83698c65add8ba2e76908bee6bde00c676b58d2d5408363"
+      },
+      "SHA256SUMS": {
+        "bytes": 373,
+        "sha256": "9c8c42f0594ada7fde39397180249f5c4fbccc3db1a5bc7c007d12b7c5208374"
+      },
+      "blackjack-trainer-0.12.24.zip": {
+        "bytes": 18525569,
+        "sha256": "afba972209622653ee1907ac7cebf7f3be97b97958f67962797ce3585d983114"
+      }
+    }
+  },
+  "private_build": {
+    "version": "1.0.0",
+    "menu": "v1.0.0",
+    "firmware": "1.0.0-blood",
+    "target": "M5Stack StickS3",
+    "type": "app-only",
+    "offset": "0x10000",
+    "compiler": "Blood 0.0.22 8172ba85",
+    "files": {
+      "blood.bin": {
+        "bytes": 3162128,
+        "sha256": "a7b70e0926c9e954ceb6916f8394d241bd4276212b19d1af0c2462f2f8954e1b"
+      },
+      "blood.elf": {
+        "bytes": 3197068,
+        "sha256": "ed14d101a882a43a2d91ec0f9d13512dbf13f4bdc98598f112258389f23f0619"
+      },
+      "trainer.wasm": {
+        "bytes": 709383,
+        "sha256": "5a8f92011c9d7c95a16c91356c6a50a06115d368bc8745d77fe2f52ed701c32c"
+      },
+      "bank.bin": {
+        "bytes": 2547997,
+        "sha256": "31fb466021edc0d6c77e7712ef4466b9c03076a5a8f1c6676061ceb01b1c7ecf"
+      }
+    }
+  }
+}

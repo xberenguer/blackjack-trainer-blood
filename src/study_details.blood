@@ -1,0 +1,275 @@
+namespace trainer
+
+priv fn st_help(page:i32)->[u8] {
+    match page {
+        0=>b"Grey/Right: next example graph.|Blue/Left: previous example graph.|Hold Blue/Left: open the shown menu.|Explore > Inspect graph moves by round.|At an edge, moving pans the graph.|White strip: visible part of the run.",
+        1=>b"Gold: average balance.|Add all balances, divide by sessions.|Blue dashes: median balance.|Half are higher; half are lower.|A few big wins can lift the average.|Neither line is one player's path.",
+        2=>b"Dark band: middle 80% of balances.|Light band: middle 50% of balances.|Read each band at a selected round.|Bands are not a promise for one run.|They are not confidence intervals.|Above/below view marks clipped data.",
+        3=>b"Inputs choose the simulation.|Run creates a new completed cohort.|Editing inputs keeps old results.|Zoom never changes a run's rules.|Cursor values are stored checkpoints.|Go to round selects the nearest one.",
+        4=>b"Each session starts with its bankroll.|No reloads. Stop below table minimum.|Stopped balances stay in later points.|Same seed and inputs replay the run.|Recorded studies keep original cohorts.|Results lists rules, samples and limits.",
+        5=>b"Flat Hi-Lo can still have a house edge.|Count-sized bets can raise the average.|Individual sessions can still lose.|Small bankrolls often fall below minimum.|A few big wins can lift the average|while the middle balance falls.",
+        _=>b""
+    }
+}
+priv fn st_share(mut buf:[u8],n:i32,total:i32) {
+    let percent=(n*10000+total/2)/imax(1,total)
+    num(mut buf,percent/100)
+    add(mut buf,b".")
+    digit(mut buf,percent/10%10)
+    digit(mut buf,percent%10)
+    add(mut buf,b"%")
+}
+priv fn st_story(page:i32)->[u8] {
+    match page {
+        0=>b"BANKROLL CHANGES RISK|Up to 100k rounds / 1,000 sessions|Start $1,000|620 stopped|Start $10,000|7 stopped|Same $5-$60 bets. Stop below $5.",
+        1=>b"MEDIAN: MIDDLE FINISH|$1,000 start / 100k round limit|$2.50 LEFT|Middle 2 of 1,000: $2.50 each.||313: $0    307: $2.50    380: $5+|",
+        2=>b"AVERAGE VS MIDDLE|Both numbers are money left|AVERAGE LEFT      MEDIAN LEFT|$4,195.33                     $2.50||Average: total money / 1,000|Big winners lift that number.",
+        5=>b"LONGER PLAY, MORE RISK|$1,000 start / 1,000 sessions|10k rounds|447 stopped|100k rounds|620 stopped|No money added after stopping.",
+        _=>b"EXAMPLE GRAPH|Same rules, bets and sessions",
+    }
+}
+priv fn st_detail_line(mut row:[u8],s:[i32],v:[i32],i:i32) {
+    let d=s[ST_DETAIL]
+    let page=s[PAGE]
+    let idx=s[STUDY_IDX]
+    let live=idx<0
+    let count=if live {s[ST_SAMPLE]} else {st_total(idx)}
+    let start=if live {s[ST_SIM+1]*100} else {st_start(idx)}
+    let unit=if live {s[ST_SIM+2]*100} else {st_unit(idx)}
+    let decks=if live {s[ST_SIM+15]} else {st_decks(idx)}
+    let profile=if live {s[ST_SIM+16]} else {st_scenario(idx)/9}
+    let position=if d==1 {s[ST_POS]} else {st_n(s)-1}
+    let p=position.to_u64()*7
+    let last=if live {903u64} else {357u64}
+    if d==2 {
+        if page==4 && i==0 {put(mut row,b"Each session starts with ")
+            st_cash(mut row,start)
+            add(mut row,b".")}
+        else if page==5 && v[p+5]>start && v[p+2]<start {
+            selection(mut row,b"Average rose; the middle balance fell.|A smaller share of big wins lifts it.|Many sessions still stop below minimum.|Small bankrolls are vulnerable to swings.|This does not mean every player profits.|Compare plans to see the difference.",i)
+        } else if page==5 && v[p+5]<start && v[p+2]<start {
+            selection(mut row,b"Both lines finish below the start.|This sample lost money on average.|Flat Hi-Lo can still face a house edge.|Stopped balances stay low later on.|Changing the bet plan changes outcomes.|A sample result is not a guarantee.",i)
+        } else if page==5 {
+            selection(mut row,b"Lines summarize many different sessions.|A few large wins can lift the average.|The middle balance can move differently.|Some sessions still fall below minimum.|A card count does not guarantee profit.|Compare plans to see the difference.",i)
+        } else {selection(mut row,st_help(page),i)}
+        return}
+    if d==3 {
+        let current=s[ST_TO]==s[ST_COUNT]-1 && s[ST_PASS]!=0 && s[ST_STOP]!=4
+        let rounds=if current {s[ST_ENGINE+9]}
+            else if s[ST_COHORT]>0 {s[ST_SUSPENDED]} else {s[ST_LAST_ROUNDS]}
+        if i==0 {
+            if s[PAUSED]!=0 && s[ST_PROGRESS]==1 {put(mut row,b"Paused")}
+            else if s[ST_PROGRESS]==1 && (s[ST_SUMMARIZE]>0 || s[ST_TO]<s[ST_COUNT]-1 || s[ST_STOP]==4) {put(mut row,b"Summarizing")}
+            else {selection(mut row,b"Preparing|Running|Complete|Cancelled|Failed",s[ST_PROGRESS])}
+        } else if i==1 {pair_num(mut row,st_completed(s),b" / ",s[ST_SIM+12])
+            add(mut row,b" sessions complete")}
+        else if i==2 {put(mut row,b"Current session: ")
+            st_group(mut row,rounds.to_u64())
+            add(mut row,b" rounds")}
+        else if i==3 {put(mut row,b"Total played: ")
+            let total=(s[ST_ACT_HI].to_u32().to_u64()<<32) | s[ST_ACTUAL].to_u32().to_u64()
+            let active=if current {rounds} else if s[ST_COHORT]>0 {s[ST_UNFINISHED]} else {0i32}
+            st_group(mut row,total+active.to_u64())
+            add(mut row,b" rounds")}
+        else if i==4 {put(mut row,b"Only completed sessions enter results.")}
+        else {put(mut row,b"Run actions: pause, stop or publish.")}
+        return
+    }
+    if live && (count==0 || position<s[ST_VALID]) {
+        if i==0 {put(mut row,b"Preparing the simulation...")}
+        return
+    }
+    if d==1 && page==0 {
+        if i<2 {selection(mut row,b"Average |Median ",i)
+            if idx>=675 {add(mut row,b"ending balance ")}
+            st_cash(mut row,v[p+(if i==0 {5u64} else {2u64})])}
+        else if i<=3 {selection(mut row,b"Middle 80%: |Middle 50%: ",i-2)
+            st_cash(mut row,v[p+(i-2).to_u64()])
+            add(mut row,b" to ")
+            st_cash(mut row,v[p+(6-i).to_u64()])}
+        else if i==4 {put(mut row,b"Below minimum: ")
+            pair_num(mut row,v[p+6],b" / ",count)}
+        else {put(mut row,b"Stored round; no between-round estimates.")}
+    } else if page==4 || d==1 {
+        if i==0 {put(mut row,b"Round ")
+            st_group(mut row,st_round(s,position).to_u64())
+            add(mut row,b" / ")
+            num(mut row,count)
+            add(mut row,b" sessions")}
+        else if i==4 {put(mut row,b"Balance bands describe player outcomes.")}
+        else if i==5 {put(mut row,b"A simulation does not guarantee profit.")}
+        else if (!live && position!=st_n(s)-1) || count<2 {
+            if i==1 {selection(mut row,b"Mean uncertainty not stored here.|Mean uncertainty needs 2+ sessions.",yes(count<2))}
+            if i==2 {selection(mut row,b"Use the endpoint, or more sessions.|Run more sessions to estimate it.",yes(count<2))}
+        } else if i==1 {put(mut row,b"Mean standard error: ")
+            num(mut row,if live {session_real(s,ST_STANDARD_ERRORS+2*position.to_u64()).to_i32()} else {v[last+2]})
+            add(mut row,b" cents")}
+        else if i==2 {
+            let delta=(if live {session_real(s,ST_STANDARD_ERRORS+2*position.to_u64())} else {v[last+2].to_f64()})*1.96
+            put(mut row,b"Mean 95% interval: ")
+            st_cash(mut row,(v[p+5].to_f64()-delta).to_i32())
+            add(mut row,b" to ")
+            st_cash(mut row,(v[p+5].to_f64()+delta).to_i32())}
+        else {put(mut row,b"Approximate Monte Carlo uncertainty.")}
+    } else if page==0 {
+        if i<=1 {
+            if live && s[ST_LAST]!=s[ST_SIM] {selection(mut row,b"Average balance |Median balance ",i)}
+            else {selection(mut row,b"Average finish |Median finish ",i)}
+            st_cash(mut row,v[p+(if i==0 {5u64} else {2u64})])}
+        else if i==2 {put(mut row,b"Average net ")
+            st_cash(mut row,v[p+5]-start)}
+        else if i==3 {put(mut row,b"Below table min: ")
+            st_share(mut row,v[p+6],count)}
+        else if i==4 {put(mut row,b"Above start: ")
+            st_share(mut row,v[last+1],count)}
+        else {st_group(mut row,count.to_u64())
+            add(mut row,b" sessions / start ")
+            st_cash(mut row,start)}
+    } else if page==1 {
+        if i==0 {selection(mut row,b"Recorded reference study|Custom simulation",yes(live))}
+        else if i==1 {num(mut row,count)
+            add(mut row,b" completed sessions")}
+        else if i==2 {put(mut row,b"Up to ")
+            st_group(mut row,if live {s[ST_SIM].to_u64()} else {st_limit(idx).to_u64()})
+            add(mut row,b" rounds each")}
+        else if i==3 {put(mut row,b"Run end below min: ")
+            st_share(mut row,if live {s[ST_REPORT_STOPPED]} else {v[p+6]},count)}
+        else if i==4 {num(mut row,st_n(s))
+            add(mut row,b" points: rounds ")
+            st_group(mut row,st_round(s,0).to_u64())
+            add(mut row,b" to ")
+            st_group(mut row,st_round(s,st_n(s)-1).to_u64())}
+        else {put(mut row,b"Average rounds played ")
+            let whole=v[last].to_u32().to_u64()
+            if live {whole=whole | (s[ST_REPORT_HI].to_u32().to_u64()<<32)}
+            st_group(mut row,whole/count.to_u64())}
+    } else if page==2 {
+        if i==0 {num(mut row,decks)
+            add(mut row,b" decks / ")
+            add(mut row,st_rules(profile))}
+        else if i==1 {put(mut row,b"Start ")
+            st_cash(mut row,start)}
+        else if i==2 {put(mut row,b"Table ")
+            st_cash(mut row,if live {s[ST_SIM+3]*100} else {unit})
+            add(mut row,b" to ")
+            st_cash(mut row,if live {s[ST_SIM+4]*100} else {50000})}
+        else if i==3 {put(mut row,b"Base ")
+            st_cash(mut row,unit)
+            add(mut row,b" / bet increment ")
+            st_cash(mut row,if live {s[ST_SIM+10]*100} else {unit})}
+        else if i==4 {put(mut row,b"Cut ")
+            let depth=if live {s[ST_SIM+11]} else {75i32}
+            pair_num(mut row,depth,b"% requested / ",eng_marker(decks,depth)*100/(52*decks))
+            add(mut row,b"% actual")}
+        else {put(mut row,b"Solo play / stop below minimum")}
+    } else if page==3 {
+        let ramp=[1i32,2,4,8,12]
+        if live {for j in 0u64..5 {ramp[j]=s[ST_SIM+5+j]}}
+        if i==0 {put(mut row,st_plan_label(if live {s[ST_SIM+17]} else {st_plan(idx)}))}
+        else if i<=2 {selection(mut row,b"TC <=0: |TC +2: ",i-1)
+            let k=(i*2-2).to_u64()
+            num(mut row,ramp[k])
+            selection(mut row,b"x / +1: |x / +3: ",i-1)
+            num(mut row,ramp[k+1])
+            add(mut row,b"x")}
+        else if i==3 {put(mut row,b"TC >=+4: ")
+            num(mut row,ramp[4])
+            add(mut row,b"x the base unit")}
+        else if i==4 {put(mut row,b"Only counted bets use the ramp.")}
+        else {put(mut row,b"Replay seed ")
+            let seed=if live {(s[ST_SIM+14].to_u32().to_u64()<<32) | s[ST_SIM+13].to_u32().to_u64()} else {20261202u64}
+            st_unsigned(mut row,seed,false)}
+    } else if decks==1 {selection(mut row,b"1D uses basic playing decisions.|No playing or insurance indices.|Counted bets still use Hi-Lo counts.|1D reserve protects long split rounds.|38% is a model ceiling, not casino norm.|No reloads; stop below table minimum.",i)}
+    else {selection(mut row,b"Rule-specific Basic / Hi-Lo policy.|Hi-Lo uses BJA2018 playing indices.|Remaining-shoe optimal play not solved.|Solo player; no tablemates.|No reloads; stop below table minimum.|A card count does not guarantee profit.",i)}
+}
+priv fn st_details(mut f:[u16],a:[u8],s:[i32],v:[i32]) {
+    fill(mut f,st_bg())
+    let page=s[PAGE]
+    let d=s[ST_DETAIL]
+    let title=[0u8;72]
+    if d==1 {put(mut title,b"POINT ")
+        st_group(mut title,st_round(s,s[ST_POS]).to_u64())
+        add(mut title,b"  ")
+        pair_num(mut title,page+1,b"/",2)}
+    else if d==3 {put(mut title,b"SIMULATION STATUS")}
+    else if d==0 && page==0 && s[STUDY_IDX]<0 && s[ST_LAST]!=s[ST_SIM] {
+        put(mut title,b"AT ROUND ")
+        st_group(mut title,s[ST_LAST].to_u64())
+    }
+    else if d==5 {st_story_page(mut f,a,page)
+        return}
+    else {selection(mut title,b"RESULTS  |READ GRAPH  ",yes(d==2))
+        pair_num(mut title,page+1,b"/",6)}
+    st_text(mut f,a,120,2,title,14,st_gold(),true,224)
+    for i in 0i32..6 {
+        let row=[0u8;96]
+        st_detail_line(mut row,s,v,i)
+        st_text(mut f,a,120,28+15*i,row,12,if i==0 {st_white()} else {st_muted()},i==0,224)
+    }
+    let footer:[u8]=match d {1=>b"GREY PAGE  BLUE EXPLORE",3=>b"GREY RUN ACTIONS  BLUE GRAPH",
+        _=>b"GREY PAGE  BLUE TOPICS"}
+    st_text(mut f,a,120,124,footer,9,st_muted(),false,224)
+}
+priv fn st_story_page(mut f:[u16],a:[u8],page:i32) {
+    let red=rgb(255,91,108)
+    let track=rgb(48,64,82)
+    let msg=[0u8;80]
+    let graph=page==3 || page==4
+    if graph {
+        let report=[0i32;360]
+        let local=[0i32;4300]
+        local[VIEW]=V_LONG_RUN_EV_DETAILS
+        local[ST_DETAIL]=5
+        local[STUDY_IDX]=677+page-3
+        local[ST_RIGHT]=50
+        local[ST_POS]=50
+        local[ST_BANDS]=2
+        if st_decode(mut report,a,local[STUDY_IDX]) {st_chart(mut f,a,mut local,report)}
+    } else {
+        selection(mut msg,st_story(page),0)
+        st_text(mut f,a,120,2,msg,14,st_white(),true,224)
+        msg[0]=0
+        selection(mut msg,st_story(page),1)
+        st_text(mut f,a,120,20,msg,10,st_muted(),false,224)
+        if page==0 || page==5 {
+            for k in 0i32..2 {
+                let y=38+33*k
+                let n=if k==0 {if page==0 {620i32} else {447i32}} else if page==0 {7i32} else {620i32}
+                msg[0]=0
+                selection(mut msg,st_story(page),2+2*k)
+                st_text(mut f,a,63,y,msg,12,st_white(),true,110)
+                msg[0]=0
+                selection(mut msg,st_story(page),3+2*k)
+                st_text(mut f,a,180,y,msg,12,red,true,110)
+                rect(mut f,8,y+16,224,10,track)
+                rect(mut f,8,y+16,224*n/1000,10,red)
+            }
+            msg[0]=0
+            selection(mut msg,st_story(page),6)
+            st_text(mut f,a,120,100,msg,10,st_white(),false,224)
+        } else if page==1 {
+            st_text(mut f,a,120,36,b"$2.50 LEFT",23,st_blue(),true,224)
+            st_text(mut f,a,120,66,b"Middle 2 of 1,000: $2.50 each.",11,st_white(),true,224)
+            rect(mut f,8,83,224,10,track)
+            rect(mut f,8,83,138,10,rgb(255,175,86))
+            rect(mut f,8,83,70,10,red)
+            rect(mut f,119,79,2,18,st_blue())
+            st_text(mut f,a,43,96,b"313: $0",10,st_white(),true,60)
+            st_text(mut f,a,112,96,b"307: $2.50",10,st_white(),true,60)
+            st_text(mut f,a,190,96,b"380: $5+",10,st_white(),true,60)
+        } else {
+            st_text(mut f,a,60,38,b"AVERAGE LEFT",11,st_gold(),true,110)
+            st_text(mut f,a,180,38,b"MEDIAN LEFT",11,st_blue(),true,110)
+            st_text(mut f,a,60,55,b"$4,195.33",21,st_gold(),true,110)
+            st_text(mut f,a,180,55,b"$2.50",21,st_blue(),true,110)
+            st_text(mut f,a,120,84,b"Average: total money / 1,000",11,st_white(),true,224)
+            st_text(mut f,a,120,100,b"Big winners lift that number.",10,st_muted(),false,224)
+        }
+    }
+    msg[0]=0
+    num(mut msg,page+1)
+    add(mut msg,b"/6  GREY NEXT  BLUE SETUP")
+    let size=if graph {8i32} else {9i32}
+    st_text(mut f,a,120,if graph {120} else {114},msg,size,st_white(),false,224)
+    st_text(mut f,a,120,if graph {128} else {125},b"HOLD BLUE: MENU",size,st_muted(),false,224)
+}

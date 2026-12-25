@@ -1,0 +1,73 @@
+namespace trainer
+
+// BJA 2018 shoe policy. Values and feedback from the supplied release.
+priv fn dev(index:i32, field:i32)->i32 {
+    let data=[
+        0i32,10,4,3,0,6,3,-1,
+        0i32,10,5,3,0,5,3,-1,
+        0i32,10,6,3,0,4,3,-1,
+        1i32,19,4,3,0,3,2,-1,
+        1i32,19,5,3,0,1,2,-1,
+        1i32,19,6,1,3,0,1,-1,
+        1i32,19,6,2,0,1,2,-1,
+        1i32,17,2,3,0,1,2,-1,
+        2i32,16,9,3,0,4,1,-1,
+        2i32,16,10,3,2,0,1,-1,
+        2i32,16,11,1,0,3,1,-1,
+        2i32,15,10,3,0,4,1,-1,
+        2i32,15,11,1,0,5,1,-1,
+        2i32,13,2,3,1,-1,0,-1,
+        2i32,12,2,3,0,3,1,-1,
+        2i32,12,3,3,0,2,1,-1,
+        2i32,12,4,3,3,0,0,-1,
+        2i32,11,11,2,0,1,2,-1,
+        2i32,10,10,3,0,4,2,-1,
+        2i32,10,11,1,0,3,2,-1,
+        2i32,10,11,2,0,4,2,-1,
+        2i32,9,2,3,0,1,2,-1,
+        2i32,9,7,3,0,3,2,-1,
+        2i32,8,6,3,0,2,2,-1,
+        3i32,16,8,3,0,4,4,0,
+        3i32,16,9,3,1,-1,0,4,
+        3i32,15,9,3,0,2,4,0,
+        3i32,15,10,3,3,0,0,4,
+        3i32,15,11,1,0,-1,4,0,
+        3i32,15,11,2,0,2,4,0,
+    ]
+    data[(index*8+field).to_u64()]
+}
+priv fn dev_why(index:i32)->[u8] {
+    match index {
+        0=>b"Hi-Lo: split tens vs4 at TC+6 or above.",
+        1=>b"Hi-Lo: split tens vs5 at TC+5 or above.",
+        2=>b"Hi-Lo: split tens vs6 at TC+4 or above.",
+        3=>b"Hi-Lo: double soft19 vs4 at TC+3 or above.",
+        4=>b"Hi-Lo: double soft19 vs5 at TC+1 or above.",
+        5=>b"Hi-Lo H17: stand soft19 vs6 when RC is negative.",
+        6=>b"Hi-Lo S17: double soft19 vs6 at TC+1 or above.",
+        7=>b"Hi-Lo: double soft17 vs2 at TC+1 or above.",
+        8=>b"Hi-Lo: stand hard16 vs9 at TC+4; apply surrender first.",
+        9=>b"Hi-Lo: stand hard16 vs10 when RC is strictly positive.",
+        10=>b"Hi-Lo H17: stand hard16 vs ace at TC+3 without surrender.",
+        11=>b"Hi-Lo: stand hard15 vs10 at TC+4 without surrender.",
+        12=>b"Hi-Lo H17: stand hard15 vs ace at TC+5 without surrender.",
+        13=>b"Hi-Lo: hit hard13 vs2 at TC-1 or below.",
+        14=>b"Hi-Lo: stand hard12 vs2 at TC+3 or above.",
+        15=>b"Hi-Lo: stand hard12 vs3 at TC+2 or above.",
+        16=>b"Hi-Lo: hit hard12 vs4 when RC is strictly negative.",
+        17=>b"Hi-Lo S17: double hard11 vs ace at TC+1 or above.",
+        18=>b"Hi-Lo: double hard10 vs10 at TC+4 or above.",
+        19=>b"Hi-Lo H17: double hard10 vs ace at TC+3 or above.",
+        20=>b"Hi-Lo S17: double hard10 vs ace at TC+4 or above.",
+        21=>b"Hi-Lo: double hard9 vs2 at TC+1 or above.",
+        22=>b"Hi-Lo: double hard9 vs7 at TC+3 or above.",
+        23=>b"Hi-Lo: double hard8 vs6 at TC+2 or above.",
+        24=>b"Hi-Lo: surrender hard16 vs8 at TC+4; otherwise hit.",
+        25=>b"Hi-Lo: hit hard16 vs9 at TC-1 or below; otherwise surrender.",
+        26=>b"Hi-Lo: surrender hard15 vs9 at TC+2; otherwise hit.",
+        27=>b"Hi-Lo: hit hard15 vs10 at negative RC; otherwise surrender.",
+        28=>b"Hi-Lo H17: surrender hard15 vs ace at TC-1 or above.",
+        29=>b"Hi-Lo S17: surrender hard15 vs ace at TC+2 or above.",
+        _=>b""
+    }
+}
