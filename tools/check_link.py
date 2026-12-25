@@ -10,6 +10,8 @@ import struct
 import subprocess
 import sys
 
+from check_release import wasm_record
+
 PROJECT = Path(__file__).resolve().parents[1]
 ROOT = PROJECT
 TOOLS = Path(os.environ.get("BLOOD_ESP_TOOLS") or ROOT.parent / ".local")
@@ -230,7 +232,9 @@ def main():
         LINKED.add("bj_round")
         REFILLS.update({"rd_text", "rd_sprite", "rd_band"})
     sys.path.insert(0, str(ROOT))
-    lock = json.loads((PROJECT / "release.lock.json").read_text())[key]["files"]
+    product = json.loads((PROJECT / "release.lock.json").read_text())[key]
+    lock = dict(product["files"])
+    lock["trainer.wasm"] = wasm_record(product)
     for path in (BUILD / "trainer.wasm", BUILD / "bank.bin", OUT / "blood.bin", OUT / "blood.elf"):
         record = lock[path.name]
         require(path.stat().st_size == record["bytes"] and hashlib.sha256(path.read_bytes()).hexdigest()

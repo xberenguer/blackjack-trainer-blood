@@ -17,6 +17,17 @@ def compare(path, record):
     return data
 
 
+def wasm_record(product):
+    # Select the exact tested WebAssembly artifact for this build profile.
+    # Device images, ELFs and the bank always have one shared digest.
+    profile = os.environ.get("BLOOD_WASM_PROFILE", "llvm-23.1.7")
+    if profile == "ubuntu-18.1.3":
+        return product["wasm_ubuntu_18_1_3"]
+    if profile == "llvm-23.1.7":
+        return product["files"]["trainer.wasm"]
+    raise SystemExit(f"Unrecognized WebAssembly profile {profile}")
+
+
 def check_versions(product):
     version = product["version"]
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
@@ -48,8 +59,8 @@ def main():
     files = product["files"]
     tools = Path(os.environ.get("BLOOD_ESP_TOOLS") or ROOT.parent / ".local")
     build = Path(os.environ.get("BUILD") or tools / "port-build")
-    for name in ("trainer.wasm", "bank.bin"):
-        compare(build / name, files[name])
+    compare(build / "trainer.wasm", wasm_record(product))
+    compare(build / "bank.bin", files["bank.bin"])
     if not args.host_only:
         out = Path(os.environ.get("BLOOD_DEVICE_OUT") or tools / "port-device")
         image = compare(out / "blood.bin", files["blood.bin"])

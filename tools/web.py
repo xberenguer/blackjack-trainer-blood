@@ -8,6 +8,8 @@ import shutil
 import sys
 import urllib.request
 
+from check_release import wasm_record
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'device'))
 from verify import FILES, check_bank
@@ -59,6 +61,9 @@ def site(build, out, compiler):
     wasm = (build / 'trainer.wasm').read_bytes()
     if not wasm.startswith(b'\0asm\x01\0\0\0'):
         raise SystemExit('Invalid WebAssembly header.')
+    record = wasm_record(LOCK['private_build'])
+    if len(wasm) != record['bytes'] or digest(wasm) != record['sha256']:
+        raise SystemExit('Browser module differs from the selected release profile.')
     spec = dict(base=UPSTREAM, parts=PARTS, bank=BANK,
                 module=['trainer.wasm', len(wasm), digest(wasm)])
     tools = ROOT / 'tools'

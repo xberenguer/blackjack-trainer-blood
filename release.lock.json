@@ -52,6 +52,10 @@
         "bytes": 2547997,
         "sha256": "31fb466021edc0d6c77e7712ef4466b9c03076a5a8f1c6676061ceb01b1c7ecf"
       }
+    },
+    "wasm_ubuntu_18_1_3": {
+      "bytes": 604208,
+      "sha256": "572d9e348d1f550712841d5802ecd50a9f652446d947000e0a2c43afa0ce149b"
     }
   },
   "waveshare": {
@@ -80,6 +84,10 @@
         "bytes": 2547997,
         "sha256": "31fb466021edc0d6c77e7712ef4466b9c03076a5a8f1c6676061ceb01b1c7ecf"
       }
+    },
+    "wasm_ubuntu_18_1_3": {
+      "bytes": 748274,
+      "sha256": "239a146e95d01c52dc5056f353f54106333bb945987b4895b7f5bbcd2c65e949"
     }
   }
 }

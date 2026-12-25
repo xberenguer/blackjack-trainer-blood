@@ -37,6 +37,10 @@ Use an empty private directory for `BLOOD_ESP_TOOLS` on a fresh setup. Set it in
 
 The reference host was Linux aarch64 with glibc 2.43, Python 3.14.10, Bash, GNU coreutils, Clang and wasm-ld 23.1.7. Board tests used GCC 16.1.1 as `cc`. The link audit used Node.js 26.15.1. The installation steps also use rustup, uv 0.14.0, GNU tar, gzip and xz. Provision these from trusted sources. The rustup and uv preparation commands can use the network on a fresh machine. A fully offline run requires already provisioned tools and caches.
 
+### WebAssembly profiles
+
+The default local profile uses Clang and LLD 23.1.7. The Ubuntu 24.04 ARM64 jobs use Ubuntu Clang and LLD 18.1.3. When reproducing those jobs locally, set `export BLOOD_WASM_PROFILE=ubuntu-18.1.3` with the Ubuntu tools on your path. The two compiler versions produce different WebAssembly bytes. The release lock records one exact size and SHA-256 per profile and display. Both profiles require the same device images, ELF files and asset bank. The web deployment verifies the selected module before staging it.
+
 ### Blood
 
 Obtain the Linux ARM64 distribution of [Blood](https://github.com/anomalyco/blood) 0.0.22, build `8172ba85`, store vintage `97d9c993`. Keep the complete distribution together, with `blood` and `std-store/` under `$BLOOD_BIN`. Verify it with the host check before invoking the package. Blood can try to fetch a different compiler when a project pin is missing. The executable SHA-256 is `48eceb493da93ef4e7f7da98d719229f9f99392cf71f19b779f6cab2501159de`. This is an installed-file hash. The [automated setup](../tools/setup_web.sh) also verifies the SHA-256 of the compressed official distribution.
