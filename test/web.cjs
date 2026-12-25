@@ -17,7 +17,7 @@ const origin = 'https://raw.githubusercontent.com/xberenguer/blackjack-trainer/'
 const files = ['trainer.wasm', 'assets/fonts.bin', 'assets/sprites.bin', 'assets/audio.bin', 'src/reference_studies_data.bin'];
 const data = new Map(files.map((f, i) => [i ? origin + f : f, fs.readFileSync(path.join(i ? input : site, f))]));
 
-async function check(failure) {
+async function check(failure, failuresBeforeSuccess=0) {
   const dom = {};
   const seen = [];
   const messages = [];
@@ -43,13 +43,21 @@ async function check(failure) {
       assert(data.has(url), url);
       seen.push(url);
       if (failure==='offline') throw Error('offline');
+      if (url.endsWith('sprites.bin')) {
+        const attempt = seen.filter(f=>f===url).length - 1;
+        if (failure==='missing') return new Response(null,{status:404});
+        if (attempt < failuresBeforeSuccess || failure==='unavailable') {
+          return new Response(null,{status:503});
+        }
+        if (attempt) assert.equal(opts.cache,'reload');
+      }
       const content=Buffer.from(data.get(url));
       if (failure && url.endsWith(failure)) content[0]^=1;
       return new Response(content);
     }
   };
   await vm.runInNewContext(script, sandbox);
-  assert.equal(seen.length,5);
+  assert.equal(seen.length,5+(failure==='unavailable'?2:failuresBeforeSuccess));
   if (failure) {
     assert.equal(frames,0);
     assert.equal(messages.length,1);
@@ -77,6 +85,7 @@ async function check(failure) {
 }
 (async()=>{
   await check();
-  for (const failure of ['offline', ...files]) await check(failure);
-  console.log('PASS web startup, controls, deal, restart, offline retry and five corrupt inputs');
+  await check(null,2);
+  for (const failure of ['offline', 'unavailable', 'missing', ...files]) await check(failure);
+  console.log('PASS web startup, controls, deal, restart, temporary and persistent server errors, missing files, offline retry and five corrupt inputs');
 })().catch(error=>{ console.error(error); process.exitCode=1; });

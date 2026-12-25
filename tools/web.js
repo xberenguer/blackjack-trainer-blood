@@ -15,11 +15,19 @@ async function verify(data, size, expected, name) {
   return data;
 }
 async function get(base, [name, size, hash]) {
-  const response = await fetch(base + name, {
-    credentials: 'omit', referrerPolicy: 'no-referrer', signal: controller.signal
-  });
-  if (!response.ok) throw Error('Could not load ' + name);
-  return verify(new Uint8Array(await response.arrayBuffer()), size, hash, name);
+  for (let attempt = 0; ; attempt++) {
+    controller.signal.throwIfAborted();
+    const response = await fetch(base + name, {
+      credentials: 'omit', referrerPolicy: 'no-referrer', signal: controller.signal,
+      cache: attempt ? 'reload' : 'default'
+    });
+    if (response.ok) return verify(new Uint8Array(await response.arrayBuffer()), size, hash, name);
+    if (attempt === 2 || ![408, 500, 502, 503, 504].includes(response.status)) {
+      throw Error('Could not load ' + name);
+    }
+    await response.body?.cancel();
+    await new Promise(resolve => setTimeout(resolve, attempt ? 1200 : 400));
+  }
 }
 async function launch() {
   if (!globalThis.DecompressionStream || !crypto.subtle) {

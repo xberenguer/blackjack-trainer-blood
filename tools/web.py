@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import shutil
 import sys
+import time
+import urllib.error
 import urllib.request
 
 from check_release import wasm_record
@@ -33,11 +35,22 @@ def fresh(out):
     out.mkdir(parents=True, exist_ok=False)
 
 
+def fetch_component(url, size):
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response:
+                return response.read(size + 1)
+        except urllib.error.HTTPError as error:
+            error.close()
+            if error.code not in (408, 500, 502, 503, 504) or attempt == 2:
+                raise
+            time.sleep(1 << attempt)
+
+
 def inputs(out):
     fresh(out)
     for path, size, sha in PARTS:
-        with urllib.request.urlopen(UPSTREAM + path, timeout=60) as response:
-            data = response.read(size + 1)
+        data = fetch_component(UPSTREAM + path, size)
         if len(data) != size or digest(data) != sha:
             raise SystemExit(f'Upstream {path} differs from the pinned input.')
         target = out / path
