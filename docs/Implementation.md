@@ -1,4 +1,4 @@
-# What runs on the StickS3
+# What runs on the StickS3 and Waveshare 1.75C
 
 **The trainer is written in Blood. The firmware also contains C, Xtensa assembly and GCC runtime helpers.** The port adapts the original Rust game. This public source package contains no Rust source files or templates.
 
@@ -12,15 +12,19 @@
 
 ## Source inventory
 
-The v1.0.2 public package contains **47 `.blood` files totaling 327,142 bytes** including [package.blood](../package.blood) and 46 files under `src`. [Validation results](Validation.md) also report comparisons with the original game conducted separately. Only the public tests listed above are included here.
+This working revision contains **55 `.blood` files totaling 398,564 bytes** including [package.blood](../package.blood), 46 files under `src` and eight [round display modules](../waveshare/src). [Validation results](Validation.md) also report comparisons with the original game conducted separately. Only the public tests listed above are included here.
 
 The repository preserves the source extensions and uses no language overrides. GitHub’s [language statistics](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-repository-languages) depend on which files Linguist recognizes and [counts](https://github.com/github-linguist/linguist/blob/main/docs/how-linguist-works.md). The resulting percentages can include tooling and test files. The checks below show which components enter the firmware image.
+
+## Round build
+
+The [Waveshare build](../waveshare/README.md) stages the shared game with the round modules and the [board bindings](../waveshare/device). The source check compares all 72 staged inputs before the link audit. The host build exports the six common entry points plus `bj_round`. The native linker omits the unused `bj_colors` picker and retains 270 internal Blood functions and six exports. The bridge calls the exports at seven sites. The DMA audio buffer gets three additional refill points in `rd_sprite`, `rd_text` and `rd_band`. The round display requires working external memory for two independent 466 × 466 buffers.
 
 ## Study workspace
 
 The [study service](../src/study_service.blood) uses 135,168 32-bit words (528 KiB) for samples, sorting and a report under construction. The browser reserves this directly. The [external RAM driver](../device/psram.c) checks a 2 MiB region before handing it to the board application. If setup fails, the [fallback](../src/study_runner.blood) replays sessions in smaller batches. The fallback has different progress timing. See [coverage](Coverage.md) for the tested paths.
 
-## Reproduce the three checks
+## Reproduce the checks
 
 Follow [Toolchain.md](Toolchain.md) to set the environment, verify the authorized source and prepare local tools. Run from the directory containing `package.blood`. Use fresh private build directories for an independent rebuild. No board or network connection is needed once those inputs are available.
 
@@ -28,9 +32,11 @@ Follow [Toolchain.md](Toolchain.md) to set the environment, verify the authorize
 python3 -B tools/check_tools.py --tests
 bash build.sh
 python3 -B tools/check_link.py
+bash waveshare/build.sh
+python3 -B tools/check_link.py --waveshare
 ```
 
-[check_link.py](../tools/check_link.py) uses `BUILD`, `BLOOD_DEVICE_OUT` and the Xtensa tools selected by `CROSS_COMPILE` or `BLOOD_ESP_TOOLS`. The v1.0.2 audit verified the locked outputs.
+[check_link.py](../tools/check_link.py) uses `BUILD`, `BLOOD_DEVICE_OUT` and the Xtensa tools selected by `CROSS_COMPILE` or `BLOOD_ESP_TOOLS`. Both builds use the hashes in the release lock. The counts below describe the StickS3.
 
 1. **Source** — The checker counts Blood files, rejects Rust sources, templates and package manifests, and checks the [build](../build.sh) and [link](../device/build.sh) recipes.
 2. **Build** — The manifest, generated C header, WebAssembly, LLVM output and native object agree on `bj_boot`, `bj_colors`, `bj_step`, `bj_draw`, `bj_focus` and `bj_study`. The WebAssembly module has no imports.

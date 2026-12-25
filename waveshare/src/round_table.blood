@@ -1,0 +1,356 @@
+namespace trainer
+
+// Round AMOLED, 466 × 466. The caller clears to the current felt. The
+// controller remains responsible for which faces are public at each step.
+priv fn rd_wrap(mut f:[u16],a:[u8],cx:i32,msg:[u8],y:i32,size:i32,lines:i32,maxw:i32,color:u16) {
+    let start=0u64
+    let n=blen(msg)
+    for row in 0i32..lines {
+        if start>=n {break}
+        let end=n
+        let space=n
+        for k in start..n {
+            if msg[k]==10 {end=k
+                break}
+            if tw(a,msg[start..k+1],imin(size,24),false)>maxw {
+                end=if space==n {k} else {space}
+                break
+            }
+            if msg[k]==32 {space=k}
+        }
+        if end==start {break}
+        let _=rd_text(mut f,a,cx,y+row*(size+4),msg[start..end],size,color,false,maxw)
+        start=end
+        while start<n && (msg[start]==32 || (msg[start]>=9 && msg[start]<=13)) {start+=1}
+    }
+}
+
+priv fn rd_choice(mut f:[u16],a:[u8],x:i32,y:i32,w:i32,msg:[u8],selected:bool) {
+    rd_rect(mut f,x,y,w,20,if selected {GOLD} else {gfx_panel()})
+    let _=rd_text(mut f,a,x+w/2,y+3,msg,15,if selected {0} else {WHITE},true,w-8)
+}
+
+// The dealer row can fan eight cards, the player row nine. Return the
+// number of omitted earlier cards so the footer can account for them.
+priv fn rd_fan(s:[i32],mut f:[u16],a:[u8],hand:u64,shown:i32,hidden:bool,y:i32,w:i32,h:i32,limit:i32)->i32 {
+    let start=imax(0,shown-limit)
+    let intervals=imax(0,shown-start-1)
+    let stride=if intervals==0 {0i32} else {imin((rd_chord(y,h)-w)/intervals,w+8)}
+    let left=(466-w-intervals*stride)/2
+    for i in start..imin(shown,s[hand]) {
+        let id=if hidden && i==1 {104i32} else {s[hand+12+i.to_u64()]}
+        rd_sprite(mut f,a,left+(i-start)*stride,y,w,h,id,if id==104 {s[BACK]} else {0})
+    }
+    start
+}
+
+// Show native rank and suit corners of up to four other-seat cards.
+// Cropping preserves the original glyphs at this small size.
+priv fn rd_auxiliary_cards(s:[i32],mut f:[u16],a:[u8],hand:u64,shown:i32) {
+    let start=imax(0,shown-4)
+    for i in start..shown {
+        let id=s[hand+12+i.to_u64()]
+        let p=gfx_record(a,402392,id)
+        if p==0 {continue}
+        let w=gfx_u16(a,p)
+        let h=gfx_u16(a,p+2)
+        let alpha=p+4+w.to_u64()*h.to_u64()*2
+        if alpha+w.to_u64()*h.to_u64()>a.len() {continue}
+        let x0=244+(i-start)*34
+        for y in 0i32..imin(38,h) {
+            for x in 0i32..imin(28,w) {
+                let k=(y*w+x).to_u64()
+                let opacity=a[alpha+k].to_i32()
+                if opacity!=0 {
+                    rd_blend(mut f,x0+x,323+y,gfx_u16(a,p+4+2*k).to_u16(),opacity)
+                }
+            }
+        }
+    }
+}
+
+priv fn rd_other_seat(s:[i32],mut f:[u16],a:[u8])->bool {
+    let queued=s[REVEAL_LENGTH]!=0
+    let initial=s[REVEAL]>=6
+    let owner=0i32
+    let index=0i32
+    if queued {
+        owner=s[FACE_SEAT]
+        if owner==0 {return false}
+        index=s[FACES+s[REVEAL_HAND].to_u64()]
+    } else if initial {owner=s[REVEAL]-5}
+    else if s[0]==7 && s[REVEAL]==0 {
+        owner=eng_owner(s,s[25])
+        let head=eng_header(owner)
+        index=imin(s[head+1],imax(0,s[head]-1))
+    } else {return false}
+    if owner<1 || owner>s[23] {return false}
+    let seat=owner+yes(owner>s[24])
+    let hand=eng_hand(4*owner+index)
+    let shown=if initial {imin(2,s[hand])} else {s[hand]}
+    rd_auxiliary_cards(s,mut f,a,hand,shown)
+    let msg=[0u8;48]
+    add(mut msg,b"SEAT ")
+    pair_num(mut msg,seat,b" / HAND ",index+1)
+    if shown>4 {add(mut msg,b" / +")
+        num(mut msg,shown-4)}
+    let _=rd_text(mut f,a,150,333,msg,15,GOLD,true,170)
+    true
+}
+
+priv fn rd_insurance(s:[i32],mut f:[u16],a:[u8],guide:bool) {
+    let msg=[0u8;80]
+    let price=s[315]/2
+    let take=s[SELECTED]==1
+    rd_choice(mut f,a,113,323,112,b"DECLINE",!take)
+    add(mut msg,b"YES ")
+    cash(mut msg,price,false)
+    rd_choice(mut f,a,241,323,112,msg,take)
+    if !guide {
+        let _=rd_text(mut f,a,233,347,b"INSURE?",18,GOLD,true,350)
+        return
+    }
+    if s[POLICY]==1 && s[31]==1 {put(mut msg,b"1D BASIC: DECLINE")}
+    else if s[POLICY]==1 && s[13]<s[31]*52 {
+        let count=tc(s)
+        if count>=3 && s[1]<price {put(mut msg,b"DECLINE / NEED ")
+            cash(mut msg,price,false)}
+        else {
+            let insure=advice_for(s,11)==6
+            put(mut msg,ch(insure,b"INSURE / TC ",b"DECLINE / TC "))
+            signed(mut msg,count)
+            add(mut msg,ch(insure,b" >= +3",b" < +3"))
+        }
+    } else {put(mut msg,b"BASIC: DECLINE INSURANCE")}
+    let _=rd_text(mut f,a,233,347,msg,16,GOLD,true,350)
+}
+
+// Unlike the compact coach, this chart treats 10 and A as adjacent
+// dealer columns, and shows the basic row separately from a Hi-Lo change.
+priv fn rd_ranges(mut msg:[u8],mask:i32) {
+    let i=0i32
+    let first=true
+    while i<10 {
+        if (mask&(1i32<<i))!=0 {
+            if !first {add(mut msg,b",")}
+            first=false
+            let start=i
+            rank_text(mut msg,i+2,false)
+            while i<9 && (mask&(2i32<<i))!=0 {i+=1}
+            if i!=start {add(mut msg,b"-")
+                rank_text(mut msg,i+2,false)}
+        }
+        i+=1
+    }
+}
+priv fn rd_basic_row(s:[i32],mut msg:[u8],hand:u64,pair:i32,mask:i32) {
+    let groups=[0i32;5]
+    let one=s[31]==1
+    let das=s[33]!=0
+    let h17=s[32]!=0
+    let blocked=false
+    for up in 2i32..12 {
+        let choice=eng_chart(s[hand+1],s[hand+2]!=0,pair,up,mask,one,das,h17)
+        let i=choice.to_u64()
+        groups[i]=groups[i] | (1i32<<(up-2))
+        if pair!=0 && (mask&8)==0 && eng_split_chart(pair,up,one,das,h17) {blocked=true}
+    }
+    put(mut msg,ch(one,b"1D BASIC: ",b"BASIC: "))
+    let order=[3i32,4,2,1,0]
+    let first=true
+    for k in 0u64..5 {
+        let act=order[k]
+        let columns=groups[act.to_u64()]
+        if columns==0 {continue}
+        if !first {add(mut msg,b" / ")}
+        first=false
+        add(mut msg,move_name(act))
+        add(mut msg,b" ")
+        rd_ranges(mut msg,columns)
+    }
+    if s[hand+6]!=0 {add(mut msg,b" / SPLIT ACES")}
+    else if blocked {add(mut msg,b" / NO SPLIT")}
+}
+priv fn rd_index_note(s:[i32],mut msg:[u8],idx:i32,best:i32) {
+    let op=dev(idx,4)
+    if op>=2 {
+        put(mut msg,b"RC ")
+        signed(mut msg,s[RUNNING])
+        add(mut msg,ch(op==2,b" / index: RC > 0",b" / index: RC < 0"))
+    } else {
+        put(mut msg,b"TC ")
+        signed(mut msg,tc(s))
+        add(mut msg,ch(op==0,b" (trunc) / index: TC >= ",b" (trunc) / index: TC <= "))
+        signed(mut msg,dev(idx,5))
+    }
+    add(mut msg,ch(best==dev(idx,6),b" / reached",b" / not met"))
+}
+priv fn rd_guide_play(s:[i32],mut f:[u16],a:[u8],hand:u64,index:i32,skipped:i32) {
+    let base=eng_advice(s)
+    if base<0 {return}
+    let up=eng_value(s[268])
+    let best=advice_for(s,up)
+    let pair=pair_value(s,hand)
+    let mask=eng_legal(s)
+    let msg=[0u8;160]
+    if s[15]>1 {
+        pair_num(mut msg,index+1,b"/",s[15])
+        add(mut msg,b"  ")
+    }
+    add(mut msg,move_name(best))
+    add(mut msg,b" | ")
+    hand_words(mut msg,s[hand+1],s[hand+2],pair,false)
+    add(mut msg,b" vs ")
+    rank_text(mut msg,up,false)
+    let _=rd_text(mut f,a,233,316,msg,24,GOLD,true,360)
+    rd_basic_row(s,mut msg,hand,pair,mask)
+    if skipped>0 {
+        add(mut msg,b" / +")
+        num(mut msg,skipped)
+        add(mut msg,b" earlier cards")
+    }
+    let idx=if base==best {-1i32} else {index_rule(s,hand,up,pair,mask,base)}
+    let _=rd_text(mut f,a,233,if idx>=0 {341} else {344},msg,if idx>=0 {14} else {15},WHITE,false,350)
+    if idx>=0 {
+        rd_index_note(s,mut msg,idx,best)
+        let _=rd_text(mut f,a,233,356,msg,12,MUTED,false,350)
+    }
+}
+
+priv fn rd_outcome(n:i32)->[u8] {
+    match n {
+        1=>b"WIN",2=>b"LOSE",3=>b"PUSH",4=>b"BLACKJACK",5=>b"BUST",6=>b"SURRENDER",_=>b"PLAYING"
+    }
+}
+priv fn rd_result(s:[i32],mut f:[u16],a:[u8],hand:u64,index:i32,skipped:i32) {
+    let msg=[0u8;160]
+    let split=s[15]>1
+    let combined=s[21]!=0 && !split
+    let net=if combined {s[8]} else {s[hand+4]-s[hand+3]}
+    if split {
+        add(mut msg,b"HAND ")
+        pair_num(mut msg,index+1,b"/",s[15])
+        add(mut msg,b"  ")
+    }
+    let outcome=rd_outcome(s[hand+9])
+    add(mut msg,ch(combined,b"NET",outcome))
+    add(mut msg,b"  ")
+    cash(mut msg,net,true)
+    if skipped>0 {
+        add(mut msg,b" / +")
+        num(mut msg,skipped)
+        add(mut msg,b" earlier cards")
+    }
+    let _=rd_text(mut f,a,233,if split || combined {315} else {323},msg,if split {20} else {27},money_color(net),true,350)
+    msg[0]=0
+    if split {
+        add(mut msg,b"ROUND ")
+        cash(mut msg,s[8],true)
+    }
+    if s[21]!=0 {
+        if !split {add(mut msg,outcome)}
+        add(mut msg,b" / INS ")
+        cash(mut msg,if s[266]!=0 {2*s[5]} else {-s[5]},true)
+    }
+    if split || combined {
+        let _=rd_text(mut f,a,233,if split {341} else {351},msg,16,if split {money_color(s[8])} else {MUTED},true,350)
+    }
+    let hint=ch(coach_review(s),b"LEFT: REVIEW",ch(split,b"RIGHT: HAND   LEFT: DEAL",b"RIGHT: BET   LEFT: DEAL"))
+    let _=rd_text(mut f,a,233,450,hint,9,MUTED,false,166)
+}
+
+priv fn rd_count(s:[i32],mut f:[u16],a:[u8]) {
+    let counter=if s[MODE]==3 {s[GUIDE_COUNT]} else {s[COUNT]}
+    if counter==0 || s[REVEAL_LENGTH]!=0 || (s[23]>0 && s[REVEAL]!=0) {return}
+    // Initial solo deal advances one visible face at a time. The shared
+    // running count includes the new cards once the reveal finishes.
+    let rc=s[RUNNING]
+    if s[REVEAL]>=2 {rc+=tag_value(s[324])}
+    if s[REVEAL]>=3 {rc+=tag_value(s[268])}
+    if s[REVEAL]>=4 {rc+=tag_value(s[325])}
+    let msg=[0u8;64]
+    add(mut msg,b"RC ")
+    signed(mut msg,rc)
+    if counter==2 {
+        add(mut msg,b"   TC ")
+        let left=52*s[31]-s[13]
+        if left>0 {tenths(mut msg,rc,left)} else {add(mut msg,b"--")}
+    }
+    let _=rd_text(mut f,a,233,368,msg,17,MUTED,true,330)
+}
+
+priv fn rd_table(s:[i32],mut f:[u16],a:[u8]) {
+    let reveal=s[REVEAL]
+    let queued=s[REVEAL_LENGTH]!=0
+    let own=queued && s[FACE_SEAT]==0
+    let result=s[0]==5 && !queued
+    let bank=if reveal!=0 {s[BEFORE_CHIPS]} else if queued && s[0]==5 {s[1]-s[7]} else {s[1]}
+    let msg=[0u8;120]
+    cash(mut msg,bank,false)
+    let _=rd_text(mut f,a,233,388,msg,36,GOLD,true,270)
+    let index=if own {s[FACES+s[REVEAL_HAND].to_u64()]} else if s[0]==3 {s[16]} else {s[HAND_INDEX]}
+    index=clamp_i(index,0,imax(0,s[15]-1))
+    let hand=eng_hand(index)
+    let bet=if s[15]==0 || s[0]==0 || s[0]==1 {s[4]} else {s[hand+3]}
+    put(mut msg,b"BET ")
+    cash(mut msg,bet,false)
+    let _=rd_text(mut f,a,233,if result {421} else {428},msg,if result {20} else {24},WHITE,true,240)
+    if s[TOAST_TILL]!=0 {let _=rd_text(mut f,a,233,18,mode_name(s[MODE]),18,MUTED,true,145)}
+    rd_count(s,mut f,a)
+    if s[15]==0 {
+        let empty=bank<s[37]
+        let _=rd_text(mut f,a,233,203,ch(empty,b"OUT OF CHIPS",b"READY TO PLAY"),30,GOLD,true,360)
+        let _=rd_text(mut f,a,233,260,ch(empty,b"LEFT: REFILL $1000",b"LEFT: DEAL"),24,WHITE,true,360)
+        let _=rd_text(mut f,a,233,323,b"RIGHT: CHANGE BET",18,MUTED,false,330)
+        return
+    }
+    let insurance=s[0]==2 && reveal==0 && !queued
+    let guide=s[MODE]==3 && reveal==0 && !queued && (insurance || (s[0]==3 && s[TOAST_TILL]==0))
+    let hole=s[19]!=0 && reveal==0 && !queued
+    let shown=if reveal!=0 {yes(reveal>=3)+yes(reveal>=5)} else if hole {s[256]} else {imin(2,s[256])}
+    let dealer_skipped=rd_fan(s,mut f,a,256,shown,!hole,55,60,88,8)
+    let visible=if reveal!=0 {yes(reveal>=2)+yes(reveal>=4)} else {s[hand]}
+    let skipped=rd_fan(s,mut f,a,hand,visible,false,153,110,160,9)
+    let other=rd_other_seat(s,mut f,a)
+    if !queued && !other && s[15]>1 && s[0]==3 && !guide {
+        put(mut msg,b"HAND ")
+        pair_num(mut msg,index+1,b"/",s[15])
+        let _=rd_text(mut f,a,233,323,msg,18,GOLD,true,330)
+    }
+    if reveal!=0 {
+        if !other {let _=rd_text(mut f,a,233,323,b"DEALING",18,GOLD,true,330)}
+        return
+    }
+    if queued {
+        if own {
+            let total=s[hand+1]
+            let status=ch(total>21,b"BUST",ch(s[hand+8]!=0,b"DOUBLE",ch(total==21,b"21",ch(s[MODE]==3,b"DEALING",b"DRAW"))))
+            put(mut msg,b"HAND ")
+            pair_num(mut msg,index+1,b"/",s[15])
+            add(mut msg,b"  ")
+            add(mut msg,status)
+            add(mut msg,b"  TOTAL ")
+            num(mut msg,total)
+            let _=rd_text(mut f,a,233,323,msg,18,if total>21 {money_color(-1)} else {GOLD},true,350)
+        }
+        return
+    }
+    if (skipped>0 || dealer_skipped>0) && !result && !guide {
+        msg[0]=0
+        if skipped>0 {
+            signed(mut msg,skipped)
+            add(mut msg,b" EARLIER PLAYER CARDS")
+        }
+        if dealer_skipped>0 {
+            if skipped>0 {add(mut msg,b" / ")}
+            signed(mut msg,dealer_skipped)
+            add(mut msg,b" DEALER")
+        }
+        let _=rd_text(mut f,a,233,347,msg,15,MUTED,false,350)
+    }
+    if insurance {rd_insurance(s,mut f,a,guide)}
+    else if guide {rd_guide_play(s,mut f,a,hand,index,skipped)}
+    else if result {rd_result(s,mut f,a,hand,index,skipped+dealer_skipped)}
+    else if s[0]==4 {let _=rd_text(mut f,a,233,323,b"DEALER PLAYS",18,GOLD,true,330)}
+    else if s[0]==7 && !other {let _=rd_text(mut f,a,233,323,b"TABLE PLAYS",18,GOLD,true,330)}
+}

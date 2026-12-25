@@ -1,4 +1,4 @@
-"""Inspect the project, host build and linked StickS3 release offline. No USB."""
+"""Inspect the project, host build and linked firmware offline. No USB."""
 
 import argparse
 import hashlib
@@ -10,7 +10,8 @@ import struct
 import subprocess
 import sys
 
-ROOT = Path(__file__).resolve().parents[1]
+PROJECT = Path(__file__).resolve().parents[1]
+ROOT = PROJECT
 TOOLS = Path(os.environ.get("BLOOD_ESP_TOOLS") or ROOT.parent / ".local")
 BUILD = Path(os.environ.get("BUILD") or TOOLS / "port-build")
 OUT = Path(os.environ.get("BLOOD_DEVICE_OUT") or TOOLS / "port-device")
@@ -23,6 +24,7 @@ CALLS = {
     "app_status": {"bj_focus"},
 }
 EXPORTS = set().union(*CALLS.values())
+LINKED = EXPORTS.copy()
 REFILLS = {"gfx_image", "gfx_label_box"}
 C_SOURCES = {"app.c", "runtime.c", "board.c", "cpu.c", "psram.c", "audio.c", "platform.c"}
 LOADS = ["boot.o", "cpu.o", "psram.o", "board.o", "audio.o", "platform.o", "user-0.o", "user-1.o", "blood.o", "libgcc.a"]
@@ -54,8 +56,13 @@ def audit_sources():
             "Unexpected trainer input")
     code = "\n".join(p.read_text() for p in files)
     package = ROOT / "package.blood"
-    require(not package.is_symlink() and sources == set(files) | {package},
-            "Unexpected Blood inputs outside src and package.blood")
+    round_files = set()
+    if ROOT == PROJECT:
+        names = ("canvas", "display", "lists", "table", "charts", "study", "study_chart", "study_story")
+        round_files = {PROJECT / "waveshare" / "src" / ("round_" + n + ".blood") for n in names}
+        require(all(f.is_file() and not f.is_symlink() for f in round_files), "Missing round sources")
+    require(not package.is_symlink() and sources == set(files) | {package} | round_files,
+            "Unexpected Blood inputs")
     manifest = package.read_text()
     require('src: "src"' in manifest and 'entry: "trainer.main"' in manifest
             and set(re.findall(r'"(bj_\w+)"', manifest)) == EXPORTS, "Blood manifest differs")
@@ -92,9 +99,9 @@ def audit_build():
     internal = set(re.findall(r"^\w+ t (blood\$\S+)$", run(PREFIX + "nm", obj), re.M))
     ir_names = set(re.findall(r'^define [^\n]+@"(blood\$[^"]+)"', ir, re.M))
     require(internal and internal <= ir_names, "Object symbols absent from Blood IR")
-    points = re.findall(r'^define internal fastcc i8 @"' + TRAINER +
+    points = re.findall(r'^define internal fastcc (?:i8|noundef i32) @"' + TRAINER +
                         r'"\([^\n]+\{\nentry_alloca:\n  call void @audio_refill\(\)$', ir, re.M)
-    require(set(points) == REFILLS and ir.count("@audio_refill") == 3
+    require(set(points) == REFILLS and ir.count("@audio_refill") == len(REFILLS) + 1
             and "audio_refill" in imports, "Unexpected renderer DMA checkpoints")
     print("2. Build | Manifest, C header, WASM, Xtensa IR and object agree on", ", ".join(sorted(EXPORTS)))
     return imports, internal
@@ -106,7 +113,7 @@ def audit_link(source_names, imports, internal):
     require(listing == (OUT / "blood.sym").read_text(), "Stale symbol listing")
     require(not run(PREFIX + "nm", "-u", elf).strip(), "Unresolved executable symbols")
     symbols = {row[2]: int(row[0], 16) for line in listing.splitlines() if len(row := line.split()) == 3}
-    require({n for n in symbols if n.startswith("bj_")} == EXPORTS, "ELF exports differ")
+    require({n for n in symbols if n.startswith("bj_")} == LINKED, "ELF exports differ")
     retained = {n for n in symbols if n.startswith("blood$trainer_trainer.")}
     require(retained == internal and all((m := re.fullmatch(TRAINER, n)) and m[1] in source_names
                                          for n in retained), "Unexpected linked trainer functions")
@@ -132,7 +139,7 @@ def audit_link(source_names, imports, internal):
         start, stop, obj = regions[section or ".text." + name]
         require(obj == owner and start <= symbols[name] < stop, f"Wrong linked origin for {name}")
 
-    for name in EXPORTS | retained:
+    for name in LINKED | retained:
         owned(name, loaded[-2])
     for name, owner in zip(("cpu_start", "study_memory", "board_init", "audio_init", "device_main"), loaded[1:6], strict=True):
         owned(name, owner)
@@ -170,8 +177,8 @@ def audit_link(source_names, imports, internal):
         calls = re.findall(r"\bcall8\s+([0-9a-f]+) <(bj_\w+)>", code)
         require({n for address, n in calls if int(address, 16) == symbols[n]} == expected,
                 f"Unexpected Blood call targets from {caller}")
-    print(f"3. Link | {len(retained)} internal trainer functions and {len(EXPORTS)} Blood exports. "
-          f"Verified {sum(map(len, CALLS.values()))} C calls, 2 DMA checkpoints, 7 C sources, boot.S and libgcc.")
+    print(f"3. Link | {len(retained)} internal trainer functions and {len(LINKED)} Blood exports. "
+          f"Verified {sum(map(len, CALLS.values()))} C calls, {len(REFILLS)} DMA checkpoints, 7 C sources, boot.S and libgcc.")
     return symbols
 
 
@@ -205,9 +212,25 @@ def audit_image(symbols):
 
 
 def main():
-    argparse.ArgumentParser(description=__doc__).parse_args()
+    global ROOT, BUILD, OUT
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--waveshare", action="store_true", help="Inspect the round build in WAVESHARE_OUT")
+    args = parser.parse_args()
+    key = "private_build"
+    if args.waveshare:
+        base = Path(os.environ.get("WAVESHARE_OUT") or TOOLS / "waveshare175c").resolve()
+        ROOT, BUILD, OUT = base / "game", base / "build", base / "firmware"
+        run(sys.executable, "-B", PROJECT / "waveshare/prepare.py", "--check", ROOT)
+        key = "waveshare"
+        CALLS["app_init"] = {"bj_boot"}
+        CALLS["app_render"].add("bj_round")
+        EXPORTS.add("bj_round")
+        # The AMOLED uses a fixed starting pair. The linker drops the unused picker.
+        LINKED.remove("bj_colors")
+        LINKED.add("bj_round")
+        REFILLS.update({"rd_text", "rd_sprite", "rd_band"})
     sys.path.insert(0, str(ROOT))
-    lock = json.loads((ROOT / "release.lock.json").read_text())["private_build"]["files"]
+    lock = json.loads((PROJECT / "release.lock.json").read_text())[key]["files"]
     for path in (BUILD / "trainer.wasm", BUILD / "bank.bin", OUT / "blood.bin", OUT / "blood.elf"):
         record = lock[path.name]
         require(path.stat().st_size == record["bytes"] and hashlib.sha256(path.read_bytes()).hexdigest()

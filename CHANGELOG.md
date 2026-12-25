@@ -1,5 +1,12 @@
 # Release notes
 
+## Unreleased · Waveshare 1.75C and illustrated guide
+
+- Added the [round Blood build](docs/Waveshare.md) and a side-by-side player guide for both devices. The gallery uses synthetic hands and red felt with red backs.
+- Count assistance now follows what appeared during a deal, including switches out of Guide, exposed-card checkpoints and settlement.
+- Added regression tests for assistance, round display and sound drivers, and a second firmware link audit.
+- Menu and firmware version strings retain the v1.0.2 baseline. The [build lock](release.lock.json) identifies this revision separately from the existing StickS3 tag.
+
 ## v1.0.2 · Red menus, study progress and playback
 
 - The six shared menu colors now use the original RGB values with red and blue swapped. The cards, startup probabilities, chart keys and button labels stay the same.

@@ -1,4 +1,8 @@
-# App-only installation on a paired StickS3
+# Installation
+
+**Choose your device.** For the round display, follow the [Waveshare 1.75C build and layout guide](Waveshare.md). The commands below are exclusively for StickS3.
+
+## App-only installation on a paired StickS3
 
 This offline Linux tool targets a physically identified M5Stack StickS3. Check the board label and your trusted pairing record. A USB identifier alone cannot establish the board model. Never use these commands on another product, a launcher or a multigame setup.
 
@@ -6,7 +10,7 @@ This offline Linux tool targets a physically identified M5Stack StickS3. Check t
 
 **Every command that connects resets the running session.** Finish play first. Use stable power and a reliable USB data cable. Close other serial clients and keep the board connected. The installation rewrites a single application slot. A disconnect can leave it unable to boot until recovery. The install and restore commands were tested with synthetic flash. See [hardware validation](Validation.md) for the separate deployment and physical readback checks.
 
-The [v1.0.2 release record](../release.lock.json) identifies a 3,172,944-byte app-only image, descriptor `1.0.2-blood` and menu label `v1.0.2`. The SHA-256 for `blood.bin` is `af4be06e6e5573f6c47cc9492807d3425ce5b53cfc249d2acdd151a8a56cd4c1`. Keep the stock firmware and installer hashes separate.
+The [current build record](../release.lock.json) identifies a 3,174,608-byte app-only image, descriptor `1.0.2-blood` and menu label `v1.0.2`. The SHA-256 for `blood.bin` is `98666ab61554e4e60d428c74c58a0325a3b757cfe9079924e293ea7cf577e65d`. Keep the stock firmware and installer hashes separate.
 
 ## Prepare
 

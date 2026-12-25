@@ -1,0 +1,74 @@
+namespace trainer
+
+// Risk lessons use the same figures and raw balances on both displays.
+// Their graph pages deliberately ignore the live viewport and do not edit it.
+priv fn rd_st_story(mut s:[i32],mut f:[u16],a:[u8],page:i32) {
+    let red=rgb(255,91,108)
+    let track=rgb(48,64,82)
+    let msg=[0u8;80]
+    let graph=false
+    if page==3 || page==4 {
+        let report=[0i32;360]
+        let idx=677+page-3
+        if st_decode(mut report,a,idx) {
+            rd_st_plot(mut f,a,mut s,report,idx,true)
+            graph=true
+        }
+    }
+    if !graph {
+        selection(mut msg,st_story(page),0)
+        rd_st_caption(mut f,a,233,44,msg,24,st_white(),true,336)
+        msg[0]=0
+        selection(mut msg,st_story(page),1)
+        rd_st_caption(mut f,a,233,90,msg,18,st_muted(),false,336)
+        if page==0 || page==5 {
+            for k in 0i32..2 {
+                let y=140+100*k
+                let n=if k==0 {if page==0 {620i32} else {447i32}} else if page==0 {7i32} else {620i32}
+                msg[0]=0
+                selection(mut msg,st_story(page),2+2*k)
+                rd_st_caption(mut f,a,148,y,msg,21,st_white(),true,165)
+                msg[0]=0
+                selection(mut msg,st_story(page),3+2*k)
+                rd_st_caption(mut f,a,323,y,msg,21,red,true,165)
+                rd_rect(mut f,53,y+38,360,26,track)
+                rd_rect(mut f,53,y+38,360*n/1000,26,red)
+            }
+            msg[0]=0
+            selection(mut msg,st_story(page),6)
+            rd_st_caption(mut f,a,233,340,msg,18,st_white(),false,336)
+        } else if page==1 {
+            rd_st_caption(mut f,a,233,137,b"$2.50 LEFT",32,st_blue(),true,336)
+            rd_st_caption(mut f,a,233,199,b"Middle 2 of 1,000: $2.50 each.",19,st_white(),true,336)
+            rd_rect(mut f,53,248,360,26,track)
+            rd_rect(mut f,53,248,360*620/1000,26,rgb(255,175,86))
+            rd_rect(mut f,53,248,360*313/1000,26,red)
+            rd_rect(mut f,232,242,2,38,st_blue())
+            rd_st_caption(mut f,a,118,293,b"313: $0",18,st_white(),true,90)
+            rd_st_caption(mut f,a,221,293,b"307: $2.50",18,st_white(),true,90)
+            rd_st_caption(mut f,a,338,293,b"380: $5+",18,st_white(),true,90)
+        } else if page==2 {
+            rd_st_caption(mut f,a,143,144,b"AVERAGE LEFT",18,st_gold(),true,165)
+            rd_st_caption(mut f,a,323,144,b"MEDIAN LEFT",18,st_blue(),true,165)
+            rd_st_caption(mut f,a,143,180,b"$4,195.33",29,st_gold(),true,165)
+            rd_st_caption(mut f,a,323,180,b"$2.50",29,st_blue(),true,165)
+            rd_st_caption(mut f,a,233,270,b"Average: total money / 1,000",19,st_white(),true,336)
+            rd_st_caption(mut f,a,233,318,b"Big winners lift that number.",18,st_muted(),false,336)
+        } else {
+            rd_st_caption(mut f,a,233,215,b"Preparing recorded example...",22,st_white(),true,336)
+        }
+    }
+    msg[0]=0
+    num(mut msg,page+1)
+    add(mut msg,b"/6  RIGHT NEXT  LEFT SETUP")
+    rd_st_caption(mut f,a,233,if graph {410} else {405},msg,16,st_white(),false,336)
+    rd_st_caption(mut f,a,233,if graph {434} else {427},b"HOLD LEFT: MENU",if graph {13} else {14},st_muted(),false,336)
+}
+
+priv fn rd_st_caption(mut f:[u16],a:[u8],cx:i32,y:i32,msg:[u8],size:i32,c:u16,bold:bool,w:i32) {
+    let h=imin(466-y,th(a,msg,size,bold)+3)
+    let width=imin(w,rd_chart_span(y,h)-2*imax(cx-233,233-cx))
+    let px=size
+    while px>9 && tw(a,msg,px,bold)>width {px-=1}
+    let _=rd_text(mut f,a,cx,y,msg,px,c,bold,width)
+}

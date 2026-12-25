@@ -1,0 +1,200 @@
+namespace trainer
+
+// Shared hints refer to the Stick's button colors. The round board uses
+// position names in both the instructions and the footer.
+priv fn rd_physical_hint(mut out:[u8],source:[u8]) {
+    let len=blen(source)
+    let i=0u64
+    let k=0u64
+    while i<len && k+1<out.len() {
+        if i+4<=len && source[i]==71 && source[i+1]==82 && source[i+2]==69 && source[i+3]==89 {
+            if k+5>=out.len() {break}
+            gfx_append(mut out,k,b"RIGHT")
+            k+=5
+            i+=4
+        } else if i+4<=len && source[i]==66 && source[i+1]==76 && source[i+2]==85 && source[i+3]==69 {
+            if k+4>=out.len() {break}
+            gfx_append(mut out,k,b"LEFT")
+            k+=4
+            i+=4
+        } else {
+            out[k]=source[i]
+            k+=1
+            i+=1
+        }
+    }
+    if k<out.len() {out[k]=0}
+}
+
+priv fn rd_list_heading(mut f:[u16],a:[u8],title:[u8],note:[u8]) {
+    rd_heading(mut f,a,title)
+    if blen(note)>0 {let _=rd_text(mut f,a,233,104,note,15,MUTED,false,350)}
+}
+
+priv fn rd_menu_row(mut f:[u16],a:[u8],msg:[u8],active:bool,y:i32,size:i32,left:i32) {
+    let label=[0u8;128]
+    gfx_upper(mut label,msg)
+    let width=imin(if left==0 {360} else {390},rd_chord(y,32))
+    let x=233-width/2
+    rd_rect(mut f,x,y,width,32,if active {gfx_select()} else {gfx_panel()})
+    if active {rd_rect(mut f,x,y,3,32,GOLD)}
+    let cx=if left==0 {233i32} else {left+tw(a,label,size,true)/2}
+    let limit=if left==0 {width-22} else {466-2*left}
+    let _=rd_text(mut f,a,cx,y+6,label,size,if active {GOLD} else {WHITE},true,limit)
+}
+
+priv fn rd_peek(mut f:[u16],a:[u8],msg:[u8],left:i32,wrap:bool,bg:u16) {
+    let upper=[0u8;128]
+    let label=[0u8;128]
+    gfx_upper(mut upper,msg)
+    if wrap {add(mut label,b"NEXT: ")}
+    add(mut label,upper)
+    let width=imin(390,rd_chord(375,16))
+    let x=233-width/2
+    let limit=466-2*left
+    rd_rect(mut f,x,375,width,16,gfx_panel())
+    let px=23i32
+    while px>10 && tw(a,label,px,false)>limit {px-=1}
+    let _=rd_text(mut f,a,left+tw(a,label,px,false)/2,375,label,px,MUTED,false,limit)
+    rd_rect(mut f,0,391,466,9,bg)
+    for row in 0i32..16 {
+        let fade=imin(192,48+row*10)
+        for xx in x..x+width {rd_blend(mut f,xx,375+row,bg,fade)}
+    }
+}
+
+// NUL-separated rows, with a common inset and font chosen across all pages.
+// The seven fully visible rows share the narrower preview's safe text width.
+priv fn rd_list(mut f:[u16],a:[u8],s:[i32],title:[u8],note:[u8],items:[u8],count:i32,focus:i32) {
+    rd_list_heading(mut f,a,title,note)
+    let rows=imin(count,7)
+    let current=clamp_i(focus,0,count-1)
+    let top=imax(0,current+1-rows)
+    let left=233-imin(390,rd_chord(375,16))/2+11
+    let px=23i32
+    let at=0u64
+    for _ in 0i32..count {
+        px=gfx_menu_size(a,items[at..],px,466-2*left,26)
+        at+=blen(items[at..])
+        if at<items.len() {at+=1}
+    }
+    for i in 0i32..rows {
+        let start=gfx_item_at(items,top+i)
+        rd_menu_row(mut f,a,items[start..],current==top+i,131+i*34,px,left)
+    }
+    let wrap=top>0 && current==count-1
+    if top+rows<count || wrap {
+        let start=if wrap {0u64} else {gfx_item_at(items,top+rows)}
+        rd_peek(mut f,a,items[start..],left,wrap,felt(s[BACKGROUND]))
+    }
+    if count>7 {
+        let thumb=imax(12,180*7/count)
+        let offset=(180-thumb)*top/(count-7)
+        rd_rect(mut f,435,150,2,180,gfx_line())
+        rd_rect(mut f,435,150+offset,2,thumb,MUTED)
+    }
+}
+
+priv fn rd_confirmation(mut f:[u16],a:[u8],title:[u8],note:[u8],body:[u8],items:[u8],count:i32,focus:i32) {
+    rd_list_heading(mut f,a,title,note)
+    if blen(body)>0 {
+        let physical=[0u8;512]
+        rd_physical_hint(mut physical,body)
+        rd_wrap(mut f,a,233,physical,128,20,if count==0 {10} else {7},350,WHITE)
+    }
+    for i in 0i32..imin(2,count) {
+        let start=gfx_item_at(items,i)
+        rd_menu_row(mut f,a,items[start..],i==focus,306+i*38,23,0)
+    }
+}
+
+priv fn rd_confirm_screen(s:[i32],mut f:[u16],a:[u8]) {
+    let fresh=s[VIEW]==V_NEW_SESSION_CONFIRM
+    let title=ch(fresh,b"NEW SESSION?",b"RESET TRAINING STATS?")
+    let body=ch(fresh,
+        b"Start with $1000 and a fresh shoe. Clear session reports. Keep training scores and settings.",
+        b"Clear hand, count, bet and deviation scores and learning history. Keep bankroll, table, settings and session reports.")
+    let items=[0u8;40]
+    let at=push_item(mut items,0,b"Cancel")
+    let _=push_item(mut items,at,ch(fresh,b"Start new session",b"Clear training stats"))
+    rd_confirmation(mut f,a,title,b"",body,items,2,s[SELECTED])
+}
+
+priv fn rd_overview(s:[i32],mut f:[u16],a:[u8]) {
+    let modes=s[VIEW]==V_TRAINING_MODES
+    let pages=if modes {4i32} else {2i32}
+    let page=s[PAGE]%pages
+    let note=[0u8;12]
+    pair_num(mut note,page+1,b" / ",pages)
+    let text=[0u8;256]
+    if modes {
+        selection(mut text,b"Off: regular blackjack with no coaching. Hold BLUE at the table to change training mode.|Test: play independently. After each hand, review your mistakes and the recommended actions.|Coach: mistakes pause before the play. Review the recommendation, then keep your choice or use the best move.|Guide: recommended move, a short reason, and RC/TC. Advice follows Basic or Hi-Lo. Bet sizing has its own practice menu.",page)
+    } else if page==0 {
+        add(mut text,b"Bankroll ")
+        cash(mut text,s[1],false)
+        add(mut text,b". Played ")
+        num(mut text,s[9])
+        add(mut text,b" rounds. Net ")
+        cash(mut text,eng_net(s),true)
+        add(mut text,b". Staked ")
+        session_cash(mut text,session_staked(s),false)
+        add(mut text,b". Returned ")
+        session_cash(mut text,session_staked(s)+s[5428].to_f64(),false)
+        add(mut text,b".")
+    } else {
+        add(mut text,b"Wins ")
+        pair_num(mut text,s[10],b". Losses ",s[11])
+        add(mut text,b". Pushes ")
+        num(mut text,s[12])
+        add(mut text,b". Reports include completed rounds only.")
+    }
+    rd_confirmation(mut f,a,ch(modes,b"TRAINING MODES",b"SESSION OVERVIEW"),note,text,b"",0,0)
+}
+
+priv fn rd_menu_hint(v:i32,pos:i32)->[u8] {
+    if v==V_TRAINING_MODES || v==V_SESSION_OVERVIEW {return b"GREY: PAGE   BLUE: BACK"}
+    if v==V_SOUND_TESTS && pos<3 {return b"GREY: NEXT   BLUE: TEST"}
+    let change=((v==V_TRAINING || v==V_LIVE_COUNTS) && pos<2) || (v==V_SETTINGS && pos==2) ||
+        (v==V_SOUND && pos==0) || (v==V_SOUND_CATEGORIES && pos<3) || (v==V_DISPLAY && pos==1) ||
+        (v==V_DEVIATION_PRACTICE && (pos==2 || pos==3)) || (v==V_WAGER_PRACTICE && pos==0)
+    ch(change,b"GREY: NEXT   BLUE: CHANGE",b"GREY: NEXT   BLUE: SELECT")
+}
+
+priv fn rd_shared_rows(s:[i32],mut f:[u16],a:[u8]) {
+    let v=s[VIEW]
+    let note=[0u8;96]
+    if v==V_ANALYSIS_MENU {
+        put(mut note,ch(s[5438]!=0,b"Earlier results retained; recording stopped",b"Completed rounds in your session"))
+    }
+    let title=ch(v==V_HELP_MENU,b"HELP",list_title(v))
+    let items=[0u8;512]
+    let count=if v==V_HELP_MENU {3i32} else {list_count(s)}
+    let at=0u64
+    for i in 0i32..count {
+        let row=[0u8;80]
+        if v==V_HELP_MENU {selection(mut row,b"Controls >|Training modes >|Back",i)}
+        else {row_caption(mut row,s,i)}
+        at=push_item(mut items,at,row)
+    }
+    rd_list(mut f,a,s,title,note,items,count,s[SELECTED])
+}
+
+priv fn rd_lists(s:[i32],mut f:[u16],a:[u8])->bool {
+    let v=s[VIEW]
+    match v {
+        V_MENU | V_TRAINING | V_REFERENCE | V_SETTINGS | V_SOUND | V_TABLE_MENU |
+        V_SESSION_MENU | V_ANALYSIS_MENU | V_BANKROLL_MENU | V_HELP_MENU | V_LIVE_COUNTS |
+        V_PRACTICE_MENU | V_PROGRESS_MENU | V_HAND_PROGRESS | V_COUNT_PROGRESS |
+        V_WAGER_PROGRESS | V_DEVIATION_PROGRESS | V_ADVICE_MENU | V_SOUND_CATEGORIES |
+        V_SOUND_TESTS | V_COUNT_PRACTICE | V_WAGER_PRACTICE | V_DEVIATION_PRACTICE |
+        V_DISPLAY=>rd_shared_rows(s,mut f,a),
+        V_NEW_SESSION_CONFIRM | V_RESET_STATS_CONFIRM=>rd_confirm_screen(s,mut f,a),
+        V_SESSION_OVERVIEW | V_TRAINING_MODES=>rd_overview(s,mut f,a),
+        _=>{return false}
+    }
+    let hint=[0u8;48]
+    rd_physical_hint(mut hint,rd_menu_hint(v,s[SELECTED]))
+    rd_footer(mut f,a,hint)
+    if v==V_MENU {let _=rd_text(mut f,a,310,105,b"1.0.2",12,rgb(160,160,160),false,90)}
+    true
+}

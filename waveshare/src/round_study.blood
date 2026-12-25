@@ -1,0 +1,155 @@
+namespace trainer
+
+// Both displays share the study controller, recorded reports, row formatting
+// and the checkpoint selection logic. The round UI has space for larger type.
+priv fn rd_study(mut s:[i32],mut f:[u16],a:[u8]) {
+    if s[VIEW]==V_LONG_RUN_EV_SETUP {
+        rd_st_menu(mut f,a,s)
+        return
+    }
+    rd_rect(mut f,0,0,466,466,st_bg())
+    if s[VIEW]==V_LONG_RUN_EV_DETAILS {
+        if s[ST_DETAIL]==4 {
+            rd_st_edit(mut f,a,s)
+            return
+        }
+        if s[ST_DETAIL]==5 {
+            rd_st_story(mut s,mut f,a,s[PAGE]%6)
+            return
+        }
+    }
+    let values=[0i32;906]
+    let idx=s[STUDY_IDX]
+    if idx<0 {
+        for k in 0u64..903 {values[k]=s[ST_CURVE+k]}
+        values[903]=s[ST_REPORT_LO]
+        values[904]=s[ST_AHEAD]
+        values[905]=s[ST_SE]
+    } else if !st_decode(mut values,a,idx) {
+        let _=rd_text(mut f,a,233,210,b"Study data unavailable",22,st_white(),true,330)
+        return
+    }
+    if s[VIEW]==V_LONG_RUN_EV {rd_st_plot(mut f,a,mut s,values,idx,false)}
+    else {rd_st_details(mut f,a,s,values)}
+}
+
+priv fn rd_st_menu(mut f:[u16],a:[u8],s:[i32]) {
+    let m=s[STAGE]
+    let base=s[ST_BASE]
+    let note=[0u8;96]
+    if s[ST_ERROR]!=0 {put(mut note,st_error(s[ST_ERROR]))}
+    else if m==SM_COMPARE && s[SELECTED]==3 {put(mut note,b"6D H17 / $5-$60 / 1,000 paired runs")}
+    else if m==SM_COMPARE {
+        put(mut note,b"Examples: ")
+        num(mut note,st_decks(base))
+        add(mut note,b"D / ")
+        st_cash(mut note,st_unit(base))
+        add(mut note,b" / ")
+        st_group(mut note,st_limit(base).to_u64())
+        add(mut note,b" rounds")
+    } else {put(mut note,st_hint(m))}
+    let names=st_names(m)
+    let n=1i32
+    for j in 0u64..names.len() {if names[j]==124 {n+=1}}
+    let focus=0i32
+    let shown=0i32
+    let items=[0u8;512]
+    let next=0u64
+    for i in 0i32..n {
+        if st_visible(s,i) {
+            if i==s[SELECTED] {focus=shown}
+            let row=[0u8;80]
+            st_row(mut row,s,i)
+            next=push_item(mut items,next,row)
+            shown+=1
+        }
+    }
+    if m==SM_REPLACERUN {
+        let body=b"Opening this recorded example stops your current custom run. Keep the run, or open the example?"
+        rd_confirmation(mut f,a,st_title(m),note,body,items,shown,focus)
+    } else {rd_list(mut f,a,s,st_title(m),note,items,shown,focus)}
+    if m==SM_ACTIONS {rd_footer(mut f,a,b"RIGHT: NEXT   LEFT: SELECT")}
+    else {rd_footer(mut f,a,b"RIGHT NEXT  LEFT SELECT  HOLD RIGHT GAME")}
+}
+
+// The simulation editor uses a 28-pixel text box. Fit the full chord at
+// that height before the native renderer applies its per-glyph safe edge.
+priv fn rd_st_line(mut f:[u16],a:[u8],y:i32,msg:[u8],size:i32,c:u16,bold:bool,w:i32) {
+    let width=imin(w,rd_chart_span(y,28))
+    let px=chart_fit(a,msg,size,bold,width,28,9)
+    let _=rd_text(mut f,a,233,y,msg,px,c,bold,width)
+}
+
+priv fn rd_st_edit(mut f:[u16],a:[u8],s:[i32]) {
+    let field=s[ST_EDIT]
+    let title:[u8]=match field {
+        0=>b"ROUNDS PER SESSION",1=>b"STARTING BALANCE ($)",2=>b"BASE UNIT ($)",3=>b"TABLE MINIMUM ($)",
+        4=>b"TABLE MAXIMUM ($)",10=>b"BET INCREMENT ($)",11=>b"CUT MARKER (%)",12=>b"SIMULATED SESSIONS",
+        13=>b"REPLAY SEED",18=>b"GO TO ROUND",19=>if s[STUDY_IDX]>=675 {b"MAXIMUM LOSS ($)"} else {b"LOWER BALANCE ($)"},
+        20=>if s[STUDY_IDX]>=675 {b"MAXIMUM GAIN ($)"} else {b"UPPER BALANCE ($)"},_=>b"BET RAMP MULTIPLIER"
+    }
+    let prompt:[u8]=match field {
+        0=>b"Maximum length of each session",1=>b"Money available before stopping",2=>b"One unit of the bet ramp",
+        3=>b"Stop below this balance",4=>b"Caps the initial wager",10=>b"Round bets down to this chip step",
+        11=>b"Requested share of the shoe dealt",12=>b"More repeats reduce sampling noise",13=>b"Replay the same simulated sessions",
+        18=>b"Select the nearest stored round",19=>if s[STUDY_IDX]>=675 {b"Amount shown below zero gain/loss"} else {b"Balance at the bottom of the graph"},
+        20=>if s[STUDY_IDX]>=675 {b"Amount shown above zero gain/loss"} else {b"Balance at the top of the graph"},_=>b"Multiplier of the base wager"
+    }
+    rd_st_line(mut f,a,58,title,24,st_gold(),true,310)
+    rd_st_line(mut f,a,104,prompt,18,st_muted(),false,350)
+    let buf=[0u8;96]
+    let n=s[ST_DIGITS]
+    let pos=s[ST_CURSOR]
+    for i in 0u64..n.to_u64() {digit(mut buf,s[ST_DIGIT+i])}
+    let size=24i32
+    while size>10 && tw(a,buf,size,true)>350 {size-=1}
+    rd_st_line(mut f,a,156,buf,size,st_white(),true,350)
+    if pos<n {
+        let start=233-tw(a,buf,size,true)/2+tw(a,buf[0..pos.to_u64()],size,true)
+        rd_rect(mut f,start,159+th(a,buf,size,true),imax(3,tw(a,b"0",size,true)),2,st_gold())
+    }
+    if s[ST_ERROR]!=0 {put(mut buf,st_error(s[ST_ERROR]))}
+    else {
+        buf[0]=0
+        st_group(mut buf,st_min(s,field).to_u64())
+        add(mut buf,b" to ")
+        st_group(mut buf,st_max(s,field))
+    }
+    rd_st_line(mut f,a,211,buf,18,st_muted(),false,350)
+    for i in 0i32..2 {
+        let selected=pos==n+i
+        let option:[u8]=if i==0 {b"SAVE"} else {b"CANCEL"}
+        rd_st_line(mut f,a,275+43*i,option,22,if selected {st_gold()} else {st_white()},selected,280)
+    }
+    rd_st_line(mut f,a,405,b"RIGHT: NEXT DIGIT  LEFT: CHANGE",16,st_muted(),false,290)
+}
+
+priv fn rd_st_details(mut f:[u16],a:[u8],s:[i32],v:[i32]) {
+    let page=s[PAGE]
+    let d=s[ST_DETAIL]
+    let title=[0u8;72]
+    if (d==0 || d==1) && s[STUDY_IDX]<0 && s[ST_SAMPLE]==0 {put(mut title,b"NO RESULTS YET")}
+    else if d==1 {put(mut title,b"POINT ")
+        st_group(mut title,st_round(s,s[ST_POS]).to_u64())
+        add(mut title,b"  ")
+        pair_num(mut title,page+1,b"/",2)}
+    else if d==3 {put(mut title,b"SIMULATION STATUS")}
+    else if d==0 && page==0 && s[STUDY_IDX]<0 && s[ST_LAST]!=s[ST_SIM] {
+        put(mut title,b"AT ROUND ")
+        st_group(mut title,s[ST_LAST].to_u64())
+    }
+    else {selection(mut title,b"RESULTS  |READ GRAPH  ",yes(d==2))
+        pair_num(mut title,page+1,b"/",6)}
+    rd_st_line(mut f,a,55,title,24,st_gold(),true,310)
+    for i in 0i32..6 {
+        let row=[0u8;96]
+        st_detail_line(mut row,s,v,i)
+        rd_st_line(mut f,a,132+35*i,row,19,if i==0 {st_white()} else {st_muted()},i==0,379)
+    }
+    let footer:[u8]=match d {
+        1=>b"RIGHT: PAGE   LEFT: EXPLORE",
+        3=>b"RIGHT: RUN ACTIONS   LEFT: GRAPH",
+        _=>b"RIGHT: PAGE   LEFT: TOPICS"
+    }
+    rd_st_line(mut f,a,405,footer,16,st_muted(),false,290)
+}

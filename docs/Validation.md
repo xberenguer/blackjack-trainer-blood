@@ -1,13 +1,13 @@
 # Blood v1.0.2 validation against Blackjack Trainer v0.12.24
 
-Blood v1.0.2 matched **35,465 controller checkpoints** and **142,793 engine snapshots** in the host tests. The red build passed a complete flash readback on one M5Stack StickS3. Its post-restart checks remain pending. The [hardware results](#physical-sticks3) describe how these checks were made.
+The two layouts share the Blood engine. The host suite checked **142,793 engine snapshots**, including **17,780 rounds**, with separate screen comparisons for the [StickS3](#controller-comparison) and [Waveshare](#waveshare-175c). The released StickS3 tag and this two-device development revision share the same menu version. Use the [build hashes](../release.lock.json) to tell them apart.
 
-The reference was xberenguer’s StickS3 edition, revision `60b75ea58fa9351d547349acd54545d49a634e3b`. A separate native process ran the Rust controller for comparisons. The reference harness, comparison scripts, board automation and raw captures are private. This report summarizes the evidence and identifies the tests included in the public source. See [coverage and differences](Coverage.md) for the limits of the comparisons.
+The references were xberenguer’s StickS3 and Waveshare editions at revision `60b75ea58fa9351d547349acd54545d49a634e3b`. A separate native process ran the Rust controller for comparisons. The reference harness, comparison scripts, board automation and raw captures are private. This report summarizes the evidence and identifies the tests included in the public source. See [coverage and differences](Coverage.md) for the limits of the comparisons.
 
 ## Reference and build
 
 - The archive importer verified the exact ZIP digest, revision comment and all 1,641 extracted files. The [notice](../NOTICE.md) identifies the source and device release.
-- The stock release offers distinct first-install and app-only paths. This project targets the matching 8 MiB stock layout and app0 at `0x10000`. The build never generates a replacement loader.
+- The stock release offers distinct first-install and app-only paths. The StickS3 installer targets the matching 8 MiB stock layout and app0 at `0x10000`. The build never generates a replacement loader.
 - The 0.12.24 release change covers the Guide split reveal. The regression traces exercise the two-second display interval at both speeds. The released StickS3 starts fresh after restart. Browser profile storage and launcher preferences are outside the device target.
 - The engineering checks used ARM64 Linux with Blood 0.0.22 build 8172ba85. [Toolchain.md](Toolchain.md) specifies the compiler, target tools, offline dependencies and import steps.
 
@@ -73,7 +73,7 @@ The public source includes the Blood tests in [src](../src), the [board logic te
 
 | Layer | Evidence |
 | --- | --- |
-| Blood | 17 unit tests including time rollover, restart behavior and all 6,000 palette buckets. No lint findings. |
+| Blood | 21 unit tests per target including time rollover, restart behavior and all 6,000 palette buckets. No lint findings. |
 | Engine | 142,793 snapshots over 17,780 rounds, including 54 emergency shuffles and 1,401 insurance offers. [Engine results and limits](Engine.md). |
 | Expected value | 54,288 additional two-card situations. Computed values compare at millionths of the original wager. |
 | Rendering | 2,516 graphics checks plus 8,194 rounding inputs. A separate 340-event comparison matched all 17 start palettes from the cut screen through settlement. |
@@ -82,13 +82,50 @@ The public source includes the Blood tests in [src](../src), the [board logic te
 | Installer | 14 synthetic tests using an in-memory device, including interrupted writes, pairing failure, readback and rollback. |
 | Offline preview | Headless Chrome with audio muted, network disabled and separate desktop and phone viewports. Cut, deck selection, play, menu, count quiz, simultaneous submit, restart, keyboard and touch checked. A separate simulated clock checks press, hold and release at the 900 ms split boundary and exercises pausing, resuming and restarting a custom study. |
 
-Separate upstream checks recorded 459 passing core Rust tests. Two upstream checks need context. The historical table fixture disagrees with the supplied release on its older reference frames. The Chrome resume automation expects earlier menu positions and hold behavior. Neither is counted as an unqualified pass. Earlier checks of the original Rust targets included StickS3 versus Waveshare and native versus browser. Those do not establish a round-screen Blood port.
+Separate upstream checks recorded 459 passing core Rust tests. Two upstream checks need context. The historical table fixture disagrees with the supplied release on its older reference frames. The Chrome resume automation expects earlier menu positions and hold behavior. Neither is counted as an unqualified pass. Earlier checks of the original Rust targets included StickS3 versus Waveshare and native versus browser. The round Blood build has its own checks below.
+
+## Waveshare 1.75C
+
+The 466 × 466 reference uses the original round display code, the Blood version label and the same red menu colors. Each full frame comparison checks 217,156 RGB565 pixels. The [round driver tests](../waveshare/test/run.py) exercised 12 simulated peripheral cases and a platform test in both standard and sanitized builds. These covered two orientations, queued buttons, audio mute, timeouts, frame stability and external memory boundaries.
+
+For the [locked Waveshare build](../release.lock.json), **70,213 of 70,213** samples matched across 1,691 route executions. The comparison checks the fields both sides expose, ordered sound requests and complete round frames. The 61,451 baseline samples include 3,330 settled rounds in game scenarios. The other 8,762 samples come from 227 targeted assistance routes and 24 mixed-timing traces. The tests use simulated waits. They count repeated frames and overlapping routes.
+
+The baseline sampled **88 of 94** view identifiers. Its unsampled identifiers are `BasicReference`, `DualBoot`, `HelpMenu`, `Leave`, `Session` and `Summary`. The earlier direct chart harness separately checked 7,075 forced screens, including legacy references, and 233 chart events. A forced display does not establish a reachable menu entry.
+
+Changing modes during a deal exposed a grading bug in the port. An early visible count could be forgotten when the user left Guide before the last card appeared. The fix tracks hand assistance separately from count-quiz assistance. A quiz concerns the current exposed cards. The 8,762 extra checks also passed on the compact build and are separate from its 35,465 main checks.
+
+The gallery uses synthetic hands. All 93 source frames for the round images matched the themed reference. The compact gallery used 104 captures and six additional prepared states. The finished page uses 80 compact images, 77 round ones and two navigation buttons in the original 163 positions. Image dimensions, placement order, GIF frame counts, delays and loops match the supplied guide. All four animations use six encoded frames. Repeated placements and GIF frames contribute to these different counts.
+
+### Physical Waveshare
+
+The tested board was an ESP32-S3-Touch-AMOLED-1.75C with 8 MiB of PSRAM, a 32 MiB flash and an existing multiboot layout. Two independent full reads matched. A private installer checked the paired USB and chip identity, security configuration, memory, loader, partition checksum and selected application before either write. It changed the Blackjack slot only. The launcher, other applications and separate storage were preserved.
+
+The [recorded build](../release.lock.json) is a 3,300,496-byte app. Device checksums matched the planned 32 MiB flash contents. The full 5,701,632-byte slot matched byte for byte, including all 2,401,136 bytes of erased padding. An offline rollback reconstructed the earlier verified Blood image exactly.
+
+Every listed input was sent as a logical button event over USB. The board ran native Blood code and returned its status and selected 466 × 466 frames. Each sampled state was compared with both the host Blood implementation and the pinned original with adjusted menu colors and version. Captured frames had to match both references byte for byte. The amplifier was held off and output samples muted during scripted play.
+
+The final board run matched **751 sampled states and 169 complete display buffers across 45 views**. This total counts the following groups once each. The two opening routes account for 27 states and 15 captures. It excludes independent timing probes, the initial firmware candidate, extra diagnostic replays and the fresh boot check.
+
+- **Opening and colors** — The earlier cut screen took 529 ms to draw on the board. Reusing overlapping card pixels reduced it to 263 ms on a subsequent boot. These are single observations. The display transfer took another 50 ms. The board reached red felt and red backs through Settings and dealt the exact 2♥ and Q♦ against 5♥ in the README. The 217,156-pixel buffer matched the Blood gallery source. All 170,580 visible pixels and the surround also matched the 530 × 530 PNG.
+- **Guide split** — Eight captured frames matched at Fast and Normal. At both speeds the observed intervals were 2,233 ms and 2,243 ms. Subtracting the following redraw and panel transfer leaves a 2,000 ms hold in each case.
+- **Bankroll study** — The PSRAM scheduler finished and published 128 sessions configured for 100 rounds each. All 66 sampled states and 20 sampled screens matched. This included the graph, six report pages, wrap to the first page and a return to the burn screen.
+- **Controls and menus** — All 430 logical events from 24 scripted routes matched across 44 views. These routes include 99 full-screen captures. They cover four training modes, insurance, split play, decision review, strategy charts, count and wager practice, deviation drills, settings, session reports, seat selection and refill at zero balance.
+- **Assistance regression** — In eight steps with two complete captures, the board changed from Guide through Off into Test during the deal. The final review correctly counted one assisted decision and zero independent correct answers.
+- **Endurance** — In 100 consecutive rounds the game reached shoe two after round 46 and shoe three after round 92. The final balance was $870 from a $1,000 start. All 212 states and 25 selected screens matched.
+
+The recorded states reported zero input queue overflows, SPI faults, display timeouts, I²C errors, audio underruns or dropped sound requests. The device took 64–279 ms to draw the sampled frames and 49–59 ms to transfer them. The hardware checks exercise firmware logic, the panel transfer and the muted audio path. They do not verify the physical switches, visible contrast, screen orientation as held, perceived speed, speaker volume or sound quality.
+
+Two early captures sampled a different animation phase. The first showed the 40 ms deal state while the reference had advanced to 180 ms. Both frames were independently reproduced. The second captured a temporary Guide label before it disappeared. The observed frame matched the earlier Guide state. We repeated the route after allowing the display to complete the redraw. Settled screens and scores agreed. Rendering time and the roughly 1.26-second USB transfer per complete frame affect sampling. The checks do not establish identical wall-clock pacing.
+
+After the run, the installer compared device checksums against the full 32 MiB plan again. The board restarted with zero inputs, a fresh $1,000 balance, a $5 bet, six decks, 20% volume and the test mute cleared. The live opening frame matched one of 17 legal cut positions generated by both host versions. No sound had played at the time of the startup check.
 
 ## Physical StickS3
 
-### Installed v1.0.2 build
+The new [two-device revision](../release.lock.json) adds an assistance fix after the last StickS3 flash. Its compact firmware has passed host and link checks. It has not yet been installed on the StickS3.
 
-The [locked build](../release.lock.json) produced a 3,172,944-byte application. A separate clean build reproduced the firmware, ELF, bank and offline preview byte for byte. Before installation, we verified the paired board, security settings, flash digest and partition table. The private updater changed only application sectors from `0x10000` through `0x316fff`. The full 8 MiB readback matched the planned image exactly, including the original loader, partition table and data. The preceding Blood build and the stock image both reconstructed correctly offline.
+### Installed v1.0.2 tag
+
+The tagged red StickS3 build (SHA-256 `af4be06e6e5573f6c47cc9492807d3425ce5b53cfc249d2acdd151a8a56cd4c1`) produced a 3,172,944-byte application. A separate clean build reproduced the firmware, ELF, bank and offline preview byte for byte. Before installation, we verified the paired board, security settings, flash digest and partition table. The private updater changed only application sectors from `0x10000` through `0x316fff`. The full 8 MiB readback matched the planned image exactly, including the original loader, partition table and data. The preceding Blood build and the stock image both reconstructed correctly offline.
 
 The updater confirmed the device write digest and compared all 8,388,608 flash bytes before requesting a restart. USB did not reconnect after the reset. Boot, panel output, controls, playback and live gameplay on this red build remain unverified. The hardware results below belong to earlier firmware.
 

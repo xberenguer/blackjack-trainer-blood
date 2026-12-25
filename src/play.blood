@@ -55,6 +55,47 @@ priv fn advice_for(s:[i32],up:i32)->i32 {
     }
     base
 }
+// A Hi-Lo row can disclose a count threshold even with the counter off.
+// Only cells whose recommended play changed expose their threshold.
+priv fn guide_aids(s:[i32])->i32 {
+    if s[POLICY]==0 || s[31]==1 || s[13]>=s[31]*52 {return 0}
+    if s[0]==2 {return 4}
+    let h=eng_hand(s[16])
+    let mask=eng_legal(s)
+    let pair=pair_value(s,h)
+    let flags=0i32
+    for up in 2i32..12 {
+        let base=eng_chart(s[h+1],s[h+2]!=0,pair,up,mask,false,s[33]!=0,s[32]!=0)
+        let i=index_rule(s,h,up,pair,mask,base)
+        if i<0 {continue}
+        let act=index_answer(i,s[RUNNING],tc(s))
+        if act>=0 && act!=base && (mask & (1i32<<act))!=0 {
+            flags=flags | (if dev(i,4)>=2 {1i32} else {4i32})
+        }
+    }
+    flags
+}
+
+// Hand assistance lasts until the player acts. Quiz assistance belongs to
+// the exposed cards, so it also applies to a visible counter at settlement.
+priv fn table_assistance(mut s:[i32]) {
+    let initial=s[REVEAL]!=0
+    if s[REVEAL_LENGTH]!=0 || (initial && s[23]!=0) {return}
+    let guide=s[MODE]==3
+    let shown=if guide {s[GUIDE_COUNT]} else {s[COUNT]}
+    let decision=s[0]==2 || s[0]==3
+    let tips=guide && decision && !initial && (s[0]==2 || s[TOAST_TILL]==0)
+    if decision && (shown!=0 || tips) {s[SHOWN_HELP]=1}
+    let mask=if shown==2 {7i32} else {shown}
+    if initial {
+        // The third public card appears one beat before the face-down card.
+        // Earlier partial counts do not answer the final checkpoint.
+        if s[REVEAL]>=4 && s[26]==0 {s[REVEAL_AID]=s[REVEAL_AID] | mask}
+        return
+    }
+    if tips && mask!=7 {mask=mask | guide_aids(s)}
+    s[AID]=s[AID] | mask
+}
 priv fn log_at(s:[i32],ago:i32)->u64 {
     LOGBOOK+((s[DECISIONS]+HISTORY_CAP-1-ago)%HISTORY_CAP).to_u64()*40
 }
@@ -242,6 +283,7 @@ priv fn deal(mut s:[i32]) {
         s[SHOWN_HELP]=0
         go(mut s,V_TABLE,0)
         s[REVEAL]=1
+        s[REVEAL_AID]=0
         s[REVEAL_AT]=s[NOW]
     }
 }
@@ -278,8 +320,14 @@ priv fn tick(mut s:[i32])->bool {
             s[REVEAL_AT]=now
             if s[REVEAL]<5+s[23] {s[REVEAL]+=1
                 sound(mut s,2,false)}
-            else {s[REVEAL]=0
-                after(mut s,1)}
+            else {
+                let prior=s[OBSERVED]
+                s[REVEAL]=0
+                after(mut s,1)
+                // A dealer natural can expose a fourth card on this tick.
+                if s[OBSERVED]==prior+3 {s[AID]=s[AID] | s[REVEAL_AID]}
+                s[REVEAL_AID]=0
+            }
             return true
         }
     } else if (s[0]==4 || s[0]==7) && now-s[CLOCK]>=pace(s,650,325) {

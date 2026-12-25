@@ -1,4 +1,6 @@
-# StickS3 build tools on ARM64 Linux
+# Blood firmware tools on ARM64 Linux
+
+Both ESP32-S3 targets use these tools. For the round board, use the [Waveshare build commands](../waveshare/README.md) after setup. Keep each target in its own private output directory.
 
 Run commands in Bash from the directory containing `package.blood`. These steps build and test locally. They never open a serial port. An application image alone cannot restore a device.
 
@@ -24,7 +26,7 @@ export BLOOD_DEVICE_OUT="$BLOOD_ESP_TOOLS/port-device"
 | --- | --- |
 | `python3 -B tools/check_tools.py --host` | Blood, its standard library store, Clang, wasm-ld and shell utilities |
 | `python3 -B tools/check_tools.py --host --tests` | Host build and the C compiler for board tests |
-| `python3 -B tools/check_tools.py` | Host and StickS3 builds |
+| `python3 -B tools/check_tools.py` | Host and device builds |
 | `python3 -B tools/check_tools.py --tests` | Both builds, the C test compiler, Node.js and Xtensa link inspection tools |
 
 The checker reads installed files, loads the pinned LLVM library and runs local version and path queries. It does not install packages, inspect the source archive or compile anything. Use trusted installations. The recorded SHA-256 values in [check_tools.py](../tools/check_tools.py) identify individual binaries, libraries, the Blood store and the esptool image module. System tool versions are printed for comparison. A pass does not certify every dependency or prove device compatibility.
@@ -41,7 +43,7 @@ Obtain the Linux ARM64 distribution of [Blood](https://github.com/anomalyco/bloo
 
 ### Host LLVM from Rust 1.93.0
 
-For the StickS3 build, install Rust 1.93.0 for the ARM64 Linux host to obtain its LLVM library. The build reads that library directly. The host WebAssembly build and Blood unit tests can skip this and the remaining device tool setup.
+For both device builds, install Rust 1.93.0 for the ARM64 Linux host to obtain its LLVM library. The build reads that library directly. The host WebAssembly build and Blood unit tests can skip this and the remaining device tool setup.
 
 ```bash
 mkdir -p "$BLOOD_ESP_TOOLS"
@@ -51,7 +53,7 @@ rustup toolchain install 1.93.0 --no-self-update --profile minimal
 
 ### ESP linker and Xtensa GCC
 
-For the StickS3 build, stage these two release archives in a private directory and set `ARCHIVES` to its absolute path. The first comes from [esp-rs/rust-build v1.97.0.0](https://github.com/esp-rs/rust-build/releases/tag/v1.97.0.0) and the second from [Espressif crosstool-NG esp-2021r2-patch5](https://github.com/espressif/crosstool-NG/releases/tag/esp-2021r2-patch5). The hashes below apply to the compressed archives. The block verifies both before extraction and refuses to replace an existing compiler.
+For both device builds, stage these two release archives in a private directory and set `ARCHIVES` to its absolute path. The first comes from [esp-rs/rust-build v1.97.0.0](https://github.com/esp-rs/rust-build/releases/tag/v1.97.0.0) and the second from [Espressif crosstool-NG esp-2021r2-patch5](https://github.com/espressif/crosstool-NG/releases/tag/esp-2021r2-patch5). The hashes below apply to the compressed archives. The block verifies both before extraction and refuses to replace an existing compiler.
 
 ```bash
 (
@@ -131,7 +133,7 @@ python3 -B tools/check_link.py
 node test/board/preview.cjs "$BUILD"
 ```
 
-[check_release.py](../tools/check_release.py) compares the supplied archive, WebAssembly module, asset bank, Xtensa executable and application image with [the release record](../release.lock.json). The pinned v1.0.2 image is 3,172,944 bytes with the descriptor `1.0.2-blood`. A deliberate source change can produce a new digest.
+[check_release.py](../tools/check_release.py) compares the supplied archive, WebAssembly module, asset bank, Xtensa executable and application image with [the release record](../release.lock.json). The current StickS3 image is 3,174,608 bytes with the descriptor `1.0.2-blood`. A deliberate source change can produce a new digest.
 
 The [link audit](../tools/check_link.py) requires Node.js and the Xtensa binutils. It checks the source files, compiled object, linked code and image sections. Expect six Blood exports for this release, including `bj_study`. The board link includes `psram.o` for the study workspace. Two board-only calls to `audio_refill` replenish the audio queue while images and text are drawn. Keep the full build directory through verification, including the intermediate code, object, linker map and symbol listing.
 

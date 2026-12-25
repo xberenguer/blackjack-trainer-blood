@@ -1,0 +1,123 @@
+namespace trainer
+
+// The visible pixel centre must be inside the 466-pixel disc. Each row
+// has a single contiguous visible span, so clearing needs no per-pixel sqrt.
+priv fn rd_root(v:i32)->i32 {
+    let lo=0i32
+    let hi=467i32
+    while lo+1<hi {
+        let mid=(lo+hi)/2
+        if mid*mid<=v {lo=mid} else {hi=mid}
+    }
+    lo
+}
+priv fn rd_chord(y:i32,h:i32)->i32 {
+    let dy=imax(imax(465-2*y,2*y-465),imax(467-2*(y+h),2*(y+h)-467))
+    if dy>=466 {0} else {rd_root(217156-dy*dy)-12}
+}
+priv fn rd_inside(x:i32,y:i32)->bool {
+    let u=2*x-465
+    let v=2*y-465
+    u*u+v*v<=217156
+}
+priv fn rd_clear(mut f:[u16],bg:u16) {
+    for y in 0i32..466 {
+        let v=2*y-465
+        let left=(466-rd_root(217156-v*v))/2
+        let row=y*466
+        for x in 0i32..left {f[(row+x).to_u64()]=0}
+        for x in left..466-left {f[(row+x).to_u64()]=bg}
+        for x in 466-left..466 {f[(row+x).to_u64()]=0}
+    }
+}
+priv fn rd_rect(mut f:[u16],x:i32,y:i32,w:i32,h:i32,c:u16) {
+    if w<=0 || h<=0 {return}
+    for yy in imax(y,0)..imin(466,y+h) {
+        let v=2*yy-465
+        let left=(466-rd_root(217156-v*v))/2
+        let row=yy*466
+        for xx in imax(x,left)..imin(466-left,x+w) {f[(row+xx).to_u64()]=c}
+    }
+}
+priv fn rd_blend(mut f:[u16],x:i32,y:i32,c:u16,alpha:i32) {
+    if alpha==0 || !rd_inside(x,y) {return}
+    let idx=(y*466+x).to_u64()
+    if alpha==255 {f[idx]=c
+        return}
+    let d=f[idx].to_i32()
+    let b=255-alpha
+    let k=c.to_i32()
+    let r=((k>>11)*alpha+(d>>11)*b+127)/255
+    let g=(((k>>5)&63)*alpha+((d>>5)&63)*b+127)/255
+    let z=((k&31)*alpha+(d&31)*b+127)/255
+    f[idx]=((r<<11)|(g<<5)|z).to_u16()
+}
+priv fn rd_sprite(mut f:[u16],a:[u8],x:i32,y:i32,w:i32,h:i32,id:i32,back:i32) {
+    let p=gfx_record(a,402392,id)
+    if p==0 || w<=0 || h<=0 {return}
+    let sw=gfx_u16(a,p)
+    let sh=gfx_u16(a,p+2)
+    let alpha=p+4+2*(sw*sh).to_u64()
+    if alpha+(sw*sh).to_u64()>a.len() {return}
+    for j in 0i32..h {
+        let row=j*sh/h*sw
+        for i in 0i32..w {
+            let k=(row+i*sw/w).to_u64()
+            let opacity=a[alpha+k].to_i32()
+            if opacity==0 {continue}
+            let c=gfx_u16(a,p+4+2*k).to_u16()
+            if id==104 || id==105 {c=card_back_color(c,back)}
+            rd_blend(mut f,x+i,y+j,c,opacity)
+        }
+    }
+}
+priv fn rd_text(mut f:[u16],a:[u8],cx:i32,y:i32,msg:[u8],px:i32,c:u16,bold:bool,maxw:i32)->i32 {
+    let size=px
+    let base=clamp_i(size,7,24)
+    let font=gfx_font(a,base,bold)
+    let bounds=gfx_measure(a,font,msg,false)
+    while size>10 {
+        let h=(bounds.height*size+base-1)/base
+        let w=(bounds.width*size+base-1)/base
+        if w<=imin(maxw,rd_chord(y,h)-2*imax(cx-233,233-cx)) {break}
+        size-=1
+        if size<24 {
+            base=size
+            font=gfx_font(a,base,bold)
+            bounds=gfx_measure(a,font,msg,false)
+        }
+    }
+    if font==0 || size<=0 {return 0}
+    let x0=cx-bounds.width*size/base/2
+    let atlas=font+1528+6*gfx_u16(a,font+2).to_u64()
+    let cursor=0i32
+    let last=0i32
+    for i in 0u64..msg.len() {
+        if msg[i]==0 {break}
+        let ch=gfx_ascii(msg[i])
+        let p=font+8+16*(ch-32).to_u64()
+        cursor+=gfx_kern(a,font,last,ch,false)
+        let x=x0+(gfx_nearest(cursor+64*gfx_i16(a,p+8))-bounds.left)*size/base
+        let top=y+(gfx_i16(a,p+10)-bounds.top)*size/base
+        let gw=gfx_u16(a,p+4)
+        let gh=gfx_u16(a,p+6)
+        let alpha=atlas+gfx_i32(a,p).to_u64()
+        let width=(gw*size+base-1)/base
+        let height=(gh*size+base-1)/base
+        for j in 0i32..height {
+            let row=alpha+(j*base/size*gw).to_u64()
+            for k in 0i32..width {
+                rd_blend(mut f,x+k,top+j,c,a[row+(k*base/size).to_u64()].to_i32())
+            }
+        }
+        cursor+=gfx_i32(a,p+12)
+        last=ch
+    }
+    size
+}
+priv fn rd_heading(mut f:[u16],a:[u8],msg:[u8]) {
+    let _=rd_text(mut f,a,233,65,msg,32,GOLD,true,330)
+}
+priv fn rd_footer(mut f:[u16],a:[u8],msg:[u8]) {
+    let _=rd_text(mut f,a,233,400,msg,16,gfx_muted(),false,280)
+}

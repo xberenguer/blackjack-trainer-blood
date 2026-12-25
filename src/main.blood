@@ -224,11 +224,7 @@ pub fn step(mut s:[i32],event:i32,stamp:i32)->i32 {
     s[NOW]=ms
     let changed=tick(mut s)
     if event!=0 {dispatch(mut s,event)}
-    if s[VIEW]==V_TABLE && !busy(s) && (s[0]==2 || s[0]==3) {
-        let shown=if s[MODE]==3 {s[GUIDE_COUNT]} else {s[COUNT]}
-        if shown!=0 || (s[MODE]==3 && s[TOAST_TILL]==0) {s[SHOWN_HELP]=1}
-        if shown!=0 {s[AID]=s[AID] | (if shown==1 {1i32} else {7i32})}
-    }
+    if s[VIEW]==V_TABLE && (changed || event!=0) {table_assistance(mut s)}
     yes(changed || event!=0)
 }
 @export("bj_draw")

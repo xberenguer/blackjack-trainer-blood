@@ -1,0 +1,210 @@
+namespace trainer
+
+priv fn rd_cut(s:[i32],mut f:[u16],a:[u8]) {
+    rd_heading(mut f,a,b"CUT THE SHOE")
+    let msg=[0u8;64]
+    let decks=s[31]
+    num(mut msg,decks)
+    let text:[u8]=if decks==1 {b" DECK / PLAYER CUT"} else {b" DECKS / PLAYER CUT"}
+    add(mut msg,text)
+    let _=rd_text(mut f,a,233,119,msg,21,WHITE,true,360)
+    // Six overlapping backs cover every possible layer at a given pixel.
+    // Their final 70 columns also contain the right edge of the full fan.
+    // Repeat the intervening 13-pixel strips without recoloring hidden cards.
+    for i in 0i32..6 {rd_sprite(mut f,a,61+i*13,175,70,102,104,s[BACK])}
+    for y in 175i32..277 {
+        let row=(466*y+61+5*13).to_u64()
+        for x in 0u64..70 {f[row+16*13+x]=f[row+x]}
+        for i in 1u64..16 {
+            for x in 0u64..13 {f[row+i*13+x]=f[row+x]}
+        }
+    }
+    let total=52*decks
+    let reserve=if decks==1 {10i32} else {52i32}
+    let cut=reserve+(total-2*reserve)*s[CUT_INDEX]/16
+    let x=61+(343*cut+total/2)/total
+    rd_rect(mut f,x,169,5,114,GOLD)
+    rd_rect(mut f,x-4,165,13,7,GOLD)
+    let _=rd_text(mut f,a,233,328,b"LEFT: CUT",26,GOLD,true,320)
+    let text:[u8]=if s[OPENING]==1 {b"RIGHT: MOVE CUT   HOLD LEFT: DECKS"} else {b"RIGHT: MOVE CUT"}
+    rd_footer(mut f,a,text)
+    if s[VOLUME_TILL]!=0 {
+        let _=rd_text(mut f,a,233,366,volume_text(s),22,GOLD,true,300)
+    } else if s[TOAST_TILL]!=0 {
+        let _=rd_text(mut f,a,233,366,mode_name(s[MODE]),18,GOLD,true,300)
+    }
+}
+priv fn rd_colors(s:[i32],mut f:[u16],a:[u8]) {
+    rd_heading(mut f,a,b"COLORS")
+    rd_sprite(mut f,a,179,105,108,157,104,s[BACK])
+    for i in 0i32..3 {
+        let row=[0u8;48]
+        selection(mut row,b"BACKGROUND: |CARD BACK: |BACK",i)
+        if i==0 {selection(mut row,b"BLACK|BLUE|GREEN|RED|PURPLE",s[BACKGROUND])}
+        if i==1 {selection(mut row,b"GOLD|RED|BLUE|CHARCOAL|MAGENTA",s[BACK])}
+        let y=274+i*36
+        let focus=i==s[SELECTED]
+        rd_rect(mut f,83,y,300,30,if focus {gfx_select()} else {gfx_panel()})
+        if focus {rd_rect(mut f,83,y,3,30,GOLD)}
+        let _=rd_text(mut f,a,233,y+5,row,22,if focus {GOLD} else {WHITE},true,278)
+    }
+    let text:[u8]=if s[SELECTED]==2 {b"RIGHT: NEXT   LEFT: BACK"} else {b"RIGHT: NEXT   LEFT: CHANGE"}
+    rd_footer(mut f,a,text)
+}
+priv fn rd_slider(s:[i32],mut f:[u16],a:[u8]) {
+    let vol=s[VIEW]==V_AUDIO_VOLUME
+    let value=if vol {s[VOLUME]} else {br_percent(s)}
+    let b=[0u8;16]
+    num(mut b,value)
+    add(mut b,b"%")
+    let text:[u8]=if vol {b"VOLUME"} else {b"BRIGHTNESS"}
+    rd_heading(mut f,a,text)
+    let _=rd_text(mut f,a,233,171,b,64,GOLD,true,300)
+    rd_rect(mut f,70,270,326,12,gfx_panel())
+    rd_rect(mut f,70,270,326*value/100,12,gfx_muted())
+    let _=rd_text(mut f,a,233,327,b"LEFT: HIGHER   RIGHT: LOWER",18,WHITE,true,340)
+    if vol {let _=rd_text(mut f,a,233,367,b"HOLD LEFT: TEST",18,gfx_muted(),false,320)}
+    rd_footer(mut f,a,b"HOLD RIGHT: GAME")
+}
+priv fn rd_controls(s:[i32],mut f:[u16],a:[u8]) {
+    let p=imin(s[PAGE],5)
+    let text:[u8]=match p {4=>b"OPENING SHORTCUTS",5=>b"CHART CONTROLS",_=>b"TWO BUTTONS"}
+    rd_heading(mut f,a,text)
+    let b=[0u8;16]
+    num(mut b,p+1)
+    add(mut b,b" / 6")
+    let _=rd_text(mut f,a,233,104,b,15,gfx_muted(),false,160)
+    let msg:[u8]=match p {
+        0=>b"RIGHT: hit. LEFT: stand/deal. At results, RIGHT changes bet for one hand or reviews split hands.",
+        1=>b"Hold RIGHT: menu at table; game in menus. Back: one level up. RIGHT moves; LEFT selects. Double/split/surrender come first.",
+        2=>b"At the table, hold LEFT to cycle Off, Test, Coach and Guide. Releasing a held button leaves the cards alone.",
+        3=>b"Count quiz: RIGHT minus, LEFT plus; BOTH submit once. Hold RIGHT cancels to the game. Hold LEFT cycles training modes.",
+        4=>b"At Cut the Shoe, hold LEFT for deck count. Hold RIGHT for 100% or 10% sound. Release before continuing.",
+        _=>b"Charts: RIGHT goes back a page; LEFT goes forward. Hold LEFT for larger sections and the key, or the full overview. Hold RIGHT for the game."
+    }
+    rd_wrap(mut f,a,233,msg,150,23,7,360,WHITE)
+    rd_footer(mut f,a,b"RIGHT: PAGE   LEFT: BACK")
+}
+
+// Short reports reuse the compact typesetting, with the header, each group
+// of inked rows and the button legend placed independently inside the disc.
+priv fn rd_important(c:u16)->bool {
+    c!=felt(1) && c!=0 && c!=gfx_bg() && c!=gfx_panel() && c!=gfx_select() && c!=gfx_dark() && c!=gfx_line()
+}
+priv fn rd_band(mut f:[u16],source:[u16],bg:u16,sy:i32,sh:i32,x:i32,y:i32,w:i32,h:i32) {
+    if w<=0 || h<=0 {return}
+    for j in 0i32..h {
+        let row=imin(134,sy+j*sh/h)*240
+        for i in 0i32..w {
+            if !rd_inside(x+i,y+j) {continue}
+            let c=source[(row+i*240/w).to_u64()]
+            if c==gfx_bg() || c==gfx_dark() || c==felt(1) {c=bg}
+            f[((y+j)*466+x+i).to_u64()]=c
+        }
+    }
+}
+priv fn rd_reflow(mut f:[u16],source:[u16],bg:u16,first:i32) {
+    let top=[0i32;24]
+    let height=[0i32;24]
+    let n=0i32
+    let begin= -1i32
+    let last=first
+    let total=0i32
+    for y in first..122 {
+        let ink=false
+        if y<121 {
+            for x in 0i32..240 {
+                if rd_important(source[(y*240+x).to_u64()]) {ink=true
+                    break}
+            }
+        }
+        if ink {
+            if begin<0 {begin=y}
+            last=y
+        } else if begin>=0 && (y>=last+3 || y==121) && n<24 {
+            let rows=last+1-begin
+            top[n.to_u64()]=begin
+            height[n.to_u64()]=rows
+            total+=(rows*3+1)/2
+            n+=1
+            begin= -1
+        }
+    }
+    if n==0 {
+        top[0]=first
+        height[0]=121-first
+        total=(height[0]*3+1)/2
+        n=1
+    }
+    let gap=if n>1 {clamp_i((232-total)/(n-1),4,28)} else {0i32}
+    let y=(466-total-gap*(n-1))/2+17
+    for i in 0u64..n.to_u64() {
+        let h=(height[i]*3+1)/2
+        let w=imin(360,rd_chord(y,h))
+        rd_band(mut f,source,bg,top[i],height[i],233-w/2,y,w,imax(1,h*w/360))
+        y+=h+gap
+    }
+}
+priv fn rd_report(s:[i32],mut f:[u16],a:[u8],source:[u16]) {
+    let v=s[VIEW]
+    let bg=felt(s[BACKGROUND])
+    let first=if v==V_TRAINING_REVIEW || (v==V_ROUND_REVIEW && s[PAGE]>0) {24i32} else {29i32}
+    let noted=v==V_WAGER_POLICY
+    let fixed=noted || v==V_PROFILE || v==V_PROFILE_PRESET || v==V_PROFILE_DEPTH ||
+        v==V_PROFILE_AMOUNT || v==V_AMOUNT || v==V_WAGER || v==V_WAGER_ANSWER ||
+        v==V_DEVIATION_TARGET || v==V_TABLE_SEATS || v==V_SESSION || v==V_LEAVE ||
+        v==V_SUMMARY || (v==V_WAGER_RESULT && s[PAGE]>0)
+    rd_band(mut f,source,bg,0,first-1,66,65,334,((first-1)*334+239)/240)
+    if fixed {
+        let rows=if noted {4i32} else {5i32}
+        let pitch=if noted {18i32} else {16i32}
+        let h=if noted {17i32} else {16i32}
+        for i in 0i32..rows {rd_band(mut f,source,bg,30+i*pitch,h,53,139+i*43,360,(h*3+1)/2)}
+        if noted {rd_band(mut f,source,bg,112,9,53,350,360,14)}
+        rd_band(mut f,source,bg,if noted {103} else {112},if noted {8} else {9},53,377,360,13)
+    } else {rd_reflow(mut f,source,bg,first)}
+    let foot:[u8]=match v {
+        V_COUNT_ANSWER=>b"RIGHT: -   LEFT: +   BOTH: SUBMIT",
+        V_COUNT_RESULT=>b"RIGHT: RETRY   LEFT: BACK",
+        V_COACH_CHECK=>b"RIGHT: NEXT   LEFT: PLAY",
+        V_REFILL=>b"LEFT: REFILL   HOLD RIGHT: GAME",
+        V_NOTICE=>b"LEFT: RETURN",
+        V_CARDS=>b"RIGHT: CARDS   LEFT: MENU",
+        V_RULES=>b"RIGHT: PAGE   LEFT: MENU",
+        V_TRAINING_STATS=>b"RIGHT: CATEGORY   LEFT: BACK",
+        V_ROUND_REVIEW=>b"RIGHT: REVIEW   LEFT: TABLE",
+        V_TRAINING_REVIEW | V_EV_REVIEW | V_COUNT_HISTORY=>b"RIGHT: OLDER   LEFT: BACK",
+        V_ACTION_EV=>b"RIGHT: NEXT   LEFT: BACK",
+        _=>b"RIGHT: NEXT   LEFT: SELECT"
+    }
+    rd_footer(mut f,a,foot)
+}
+
+@export("bj_round")
+pub fn draw_round(mut s:[i32],mut f:[u16],a:[u8],source:[u16])->i32 {
+    if s.len()!=21504 || f.len()!=217156 || a.len()!=2547997 || source.len()!=32400 {return -1}
+    let v=s[VIEW]
+    rd_clear(mut f,felt(s[BACKGROUND]))
+    if study_view(v) {rd_study(mut s,mut f,a)}
+    else if rd_lists(s,mut f,a) {return 1}
+    else if v==V_CUT {rd_cut(s,mut f,a)}
+    else if v==V_TABLE {rd_table(s,mut f,a)}
+    else if v==V_BURN {
+        rd_heading(mut f,a,b"SHOE IS READY")
+        let _=rd_text(mut f,a,233,185,b"Your cut is in place",25,WHITE,false,360)
+        let _=rd_text(mut f,a,233,232,b"Dealer burns one unseen card",21,gfx_muted(),false,380)
+        let _=rd_text(mut f,a,233,330,b"LEFT: DEAL",24,GOLD,true,320)
+        rd_footer(mut f,a,b"HOLD RIGHT: MENU")
+    } else if v==V_OPENING_DECKS {
+        rd_heading(mut f,a,b"DECKS")
+        let b=[0u8;8]
+        num(mut b,deck(s[SELECTED]))
+        let _=rd_text(mut f,a,233,172,b,72,WHITE,true,220)
+        rd_footer(mut f,a,b"RIGHT: CHANGE   LEFT: SET")
+    } else if v==V_AUDIO_VOLUME || v==V_BRIGHTNESS {rd_slider(s,mut f,a)}
+    else if v==V_CARD_BACK_PREVIEW {rd_colors(s,mut f,a)}
+    else if v==V_CONTROLS {rd_controls(s,mut f,a)}
+    else if is_chart(v) {rd_charts(s,mut f,a)}
+    else {rd_report(s,mut f,a,source)}
+    1
+}

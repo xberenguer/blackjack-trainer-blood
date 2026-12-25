@@ -37,16 +37,44 @@
     "compiler": "Blood 0.0.22 8172ba85",
     "files": {
       "blood.bin": {
-        "bytes": 3172944,
-        "sha256": "af4be06e6e5573f6c47cc9492807d3425ce5b53cfc249d2acdd151a8a56cd4c1"
+        "bytes": 3174608,
+        "sha256": "98666ab61554e4e60d428c74c58a0325a3b757cfe9079924e293ea7cf577e65d"
       },
       "blood.elf": {
-        "bytes": 3208904,
-        "sha256": "7bd45eb889c30d37f95d8a0a47455565d47e2feca64ed261d918d7d05bd44c30"
+        "bytes": 3210568,
+        "sha256": "606eed0c4a66246398f3d08d9fc3c2dac0060020e882caba1a99d3e23b4c3697"
       },
       "trainer.wasm": {
-        "bytes": 719131,
-        "sha256": "39eca7ce96e798647d78b39193a6ee3fa3a1f6dac2e0ebecf90a946464e1fa0c"
+        "bytes": 721639,
+        "sha256": "580ca8731eaa02632fc82d5c2b6bbfc8952dfe6f113264c39e48642949dc6419"
+      },
+      "bank.bin": {
+        "bytes": 2547997,
+        "sha256": "31fb466021edc0d6c77e7712ef4466b9c03076a5a8f1c6676061ceb01b1c7ecf"
+      }
+    }
+  },
+  "waveshare": {
+    "version": "1.0.2",
+    "menu": "1.0.2",
+    "firmware": "1.0.2-blood",
+    "target": "Waveshare ESP32-S3-Touch-AMOLED-1.75C",
+    "type": "app-only",
+    "offset": "0x200000",
+    "limit": "0x770000",
+    "compiler": "Blood 0.0.22 8172ba85",
+    "files": {
+      "blood.bin": {
+        "bytes": 3300496,
+        "sha256": "1de9dc145b927f31224e2192d872570cf44e821810927ec883108518b19bd83a"
+      },
+      "blood.elf": {
+        "bytes": 3344024,
+        "sha256": "1db487f520d0fa691cbe6c888066db5cd9bf93f6312837b59cf4e567c1876c0e"
+      },
+      "trainer.wasm": {
+        "bytes": 915964,
+        "sha256": "0ac54c67f3d978e8c5cc4f58321df0db04d528a23adea87edb1985c93192d4c2"
       },
       "bank.bin": {
         "bytes": 2547997,

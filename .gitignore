@@ -23,6 +23,9 @@ __pycache__/
 *.pcm
 *.wav
 *.png
+*.gif
+!docs/media/**/*.png
+!docs/media/**/*.gif
 *.gz
 *.tar
 *.key

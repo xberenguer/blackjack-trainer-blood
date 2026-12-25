@@ -57,3 +57,86 @@ test "Basic insurance model difference and Hi-Lo decisions stay separate" {
     session_event(mut s,false)
     assert s[VIEW]==V_ANALYSIS_MENU && s[SELECTED]==5
 }
+
+test "a count visible during the solo deal remains assistance after leaving Guide" {
+    let s=[0i32;21504]
+    assert boot(mut s,2,0,16)==1
+    assert step(mut s,TAP_B,10)==1
+    assert step(mut s,HOLD_B,20)==1
+    assert step(mut s,HOLD_B,30)==1
+    assert step(mut s,HOLD_B,40)==1
+    assert step(mut s,TAP_B,50)==1
+    assert s[REVEAL]!=0 && s[SHOWN_HELP]==1
+    assert step(mut s,HOLD_B,150)==1
+    assert step(mut s,HOLD_B,160)==1
+    assert s[MODE]==1 && s[SHOWN_HELP]==1
+}
+
+test "a partial solo count assists the hand, but only the matching checkpoint assists a quiz" {
+    let s=[0i32;21504]
+    // 2 is a player decision, 39 a player natural and 53 a dealer natural.
+    for seed in [2i32,39,53] {
+        for beats in 2i32..5 {
+            assert boot(mut s,seed,0,16)==1
+            assert step(mut s,TAP_B,10)==1
+            s[MODE]=3
+            assert step(mut s,TAP_B,20)==1
+            for beat in 1i32..6 {
+                assert step(mut s,0,20+120*beat)==1
+                if beat==beats {
+                    assert step(mut s,HOLD_B,30+120*beat)==1
+                    assert s[MODE]==0
+                }
+            }
+            assert s[REVEAL]==0 && s[REVEAL_AID]==0
+            if seed==2 {assert s[SHOWN_HELP]==1 && s[0]==3}
+            else {assert s[0]==5}
+            assert s[OBSERVED]==if seed==53 {4i32} else {3i32}
+            practice_count(mut s,0)
+            assert s[ASKED]==yes(beats>=3 && seed!=53)
+        }
+    }
+}
+
+test "a result counter aids count and wager practice until a new deal" {
+    let s=[0i32;21504]
+    assert boot(mut s,2,0,16)==1
+    assert step(mut s,TAP_B,10)==1
+    assert step(mut s,TAP_B,20)==1
+    for beat in 1i32..6 {assert step(mut s,0,20+120*beat)==1}
+    assert s[0]==3 && s[AID]==0
+    assert step(mut s,TAP_B,650)==1
+    for beat in 1i32..10 {
+        if s[0]==5 {break}
+        assert step(mut s,0,650+325*beat)==1
+    }
+    assert s[0]==5 && s[AID]==0
+    for i in 0i32..3 {assert step(mut s,HOLD_B,4000+i*10)==1}
+    assert s[MODE]==3 && s[AID]==7
+    assert step(mut s,HOLD_B,4040)==1
+    assert s[MODE]==0 && s[AID]==7
+    practice_count(mut s,1)
+    assert s[ASKED]==1
+    auto_wager(mut s)
+    assert s[VIEW]==V_WAGER_ANSWER && (s[WAGER_PENDING+6]&2)!=0
+    new_cut(mut s)
+    assert s[AID]==0
+}
+
+test "with the counter hidden only count-dependent tips aid quizzes" {
+    let s=[0i32;21504]
+    for seed in [2i32,13,109] {
+        assert boot(mut s,seed,0,16)==1
+        assert step(mut s,TAP_B,10)==1
+        s[GUIDE_COUNT]=0
+        s[MODE]=3
+        assert step(mut s,TAP_B,20)==1
+        assert s[SHOWN_HELP]==0
+        for beat in 1i32..6 {assert step(mut s,0,20+120*beat)==1}
+        assert s[SHOWN_HELP]==1
+        let expected=match seed {13=>1i32,109=>4,_=>0}
+        assert s[AID]==expected
+        s[POLICY]=0
+        assert guide_aids(s)==0
+    }
+}

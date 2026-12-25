@@ -33,13 +33,13 @@ The ordinary runs covered 16,380 rounds in 91 scenarios. They span six rule prof
 
 The additional 1,400 rounds used 20 deliberately reordered six-deck scenarios. Twos and threes were moved to the end of each complete physical shoe to trigger recovery under seven-seat play. These synthetic cases account for all 54 recoveries.
 
-Each command compares the return value, legal mask, basic recommendation, net, shuffle requirement, 43 engine header words, hands, card IDs, original positions, outcomes and seat ledgers. Five 32-bit FNV digests cover shoe order, physical identity, original position map, zone and exposure. Digests have a collision risk. The suite also checks that the engine leaves the UI portion of its arena unchanged.
+Each command compares the return value, legal mask, basic recommendation, net, shuffle requirement, 43 engine header words, hands, card IDs, original positions, outcomes and seat ledgers. The final comparison checked 233,893,660 individual values across all five arrays for shoe order, physical identity, original position, zone and exposure. Each negative control changed one bit of the last six-deck entry in a different array. All five were detected. The suite also checks that the engine leaves the UI portion of its arena unchanged.
 
 The expected-value comparisons use the supplied infinite-deck replacement model after the dealer peek. They compare action availability, values rounded to millionths of the original stake and the best-action mask calculated before rounding. The matrix covers every unordered pair of ranks and every dealer rank except non-decision player totals, across six profiles, one- and six-deck settings and four funding or split contexts. An unavailable or underfunded split remains omitted. Re-splitting in the model is evaluated only within a fully funded initial split. A partial analysis carries no best-action claim. These tests do not establish finite-shoe odds or a forecast.
 
 ## Practice and reports
 
-The full package snapshot passed all 17 release-mode Blood tests. Four tests in the drill and session modules cover target availability, help, replay, history rollover, independent training and session resets, duplicate settlements, ledger checks, insurance and Hi-Lo cost exclusions.
+The full package snapshot passed all 21 release-mode Blood tests. Tests in the drill and session modules cover target availability, help, replay, history rollover, independent training and session resets, duplicate settlements, ledger checks, insurance and Hi-Lo cost exclusions.
 
 The engine tests compare state and calculations. They do not render menus. The separate controller checks used the [v1.0.2 version label](Validation.md#independent-version-comparison) for the main menu.
 

@@ -1,0 +1,246 @@
+namespace trainer
+
+// Fit each label against its own clip and the round screen. The native
+// renderer additionally protects the left and right ends of each chord.
+priv fn rd_st_plot_text(mut f:[u16],a:[u8],cx:i32,y:i32,msg:[u8],size:i32,minimum:i32,c:u16,bold:bool,x:i32,w:i32,h:i32) {
+    let px=size
+    let left=x
+    let right=x+w
+    while true {
+        let height=th(a,msg,px,bold)
+        let edge=233-rd_chart_span(y,height)/2
+        left=imax(x,edge)
+        right=imin(x+w,466-edge)
+        if px<=minimum || (height<=h && tw(a,msg,px,bold)<=right-left) {break}
+        px-=1
+    }
+    let width=tw(a,msg,px,bold)
+    if width>right-left {
+        let shortened=[0u8;100]
+        let ellipsis=tw(a,b"...",px,bold)+2
+        for i in 0u64..blen(msg) {
+            if i>=96 || tw(a,msg[0..i+1],px,bold)+ellipsis>right-left {break}
+            shortened[i]=msg[i]
+        }
+        add(mut shortened,b"...")
+        width=imin(tw(a,shortened,px,bold),right-left)
+        let center=clamp_i(cx,left+width/2,right-(width+1)/2)
+        let _=rd_text(mut f,a,center,y,shortened,px,c,bold,right-left)
+    } else {
+        let center=clamp_i(cx,left+width/2,right-(width+1)/2)
+        let _=rd_text(mut f,a,center,y,msg,px,c,bold,right-left)
+    }
+}
+
+// side = -1 for a left tag, 0 for a centred one and 1 for a right tag.
+priv fn rd_st_tag(mut f:[u16],a:[u8],side:i32,y:i32,msg:[u8],size:i32,c:u16,bold:bool,pad:i32) {
+    let width=tw(a,msg,size,bold)+pad
+    let x=if side<0 {45i32} else if side>0 {422-width} else {42+(382-width)/2}
+    let h=if size==13 {17i32} else {18i32}
+    rd_rect(mut f,x,y,width,h,st_plot())
+    rd_st_plot_text(mut f,a,x+width/2,y,msg,size,if side>0 {12} else {size},c,bold,x,width,h)
+}
+
+// The whole plot (42..423, 126..357) lies inside the disc. Columns can be
+// written directly without recomputing the radius for every band pixel.
+priv fn rd_st_segment(mut f:[u16],xy:[i32],p:u64,q:u64,k:u64,c:u16) {
+    let x0=xy[p+6]
+    let x1=xy[q+6]
+    let span=imax(1,x1-x0)
+    let y0=xy[p+k]
+    let y1=xy[q+k]
+    let prev=y0
+    for x in x0..x1+1 {
+        let y=y0+(y1-y0)*(x-x0)/span
+        let other=prev
+        if k<2 {
+            let high=4-k
+            other=xy[p+high]+(xy[q+high]-xy[p+high])*(x-x0)/span
+        }
+        if k!=2 || (x-42)%7<4 {
+            let bottom=imin(357,imax(y,other)+yes(k>=2))
+            for yy in imin(y,other)..bottom+1 {f[(466*yy+x).to_u64()]=c}
+        }
+        prev=y
+    }
+}
+
+priv fn rd_st_round(s:[i32],idx:i32,i:i32,story:bool)->i32 {
+    if story {st_limit(idx)*(128*i/50)/128} else {st_round(s,i)}
+}
+
+priv fn rd_st_plot(mut f:[u16],a:[u8],mut s:[i32],values:[i32],idx:i32,story:bool) {
+    let paired=idx>=675
+    let live=idx<0
+    let browse=story || (!live && s[ST_INSPECT]==0)
+    let first=if live {imax(s[ST_LEFT],s[ST_VALID])} else if browse {0i32} else {s[ST_LEFT]}
+    let last=if browse {50i32} else {s[ST_RIGHT]}
+    if first>last {
+        let wait:[u8]=if s[ST_ERROR]!=0 {st_error(s[ST_ERROR])}
+            else if s[ST_PROGRESS]==3 {b"No completed sessions to display"}
+            else if st_pause_shown(s)!=0 {b"Simulation paused; results pending"}
+            else if s[ST_PROGRESS]!=0 {b"Simulation running; results pending"}
+            else {b"Loading simulation..."}
+        rd_st_line(mut f,a,150,wait,22,st_white(),true,330)
+        rd_st_line(mut f,a,205,b"Hold Blue/Left for chart actions",18,st_muted(),false,350)
+        return
+    }
+    let pos=if browse {50i32} else {clamp_i(s[ST_POS],first,last)}
+    let point=pos.to_u64()*7
+    let start=if live {s[ST_SIM+1]*100} else {st_start(idx)}
+    let count=if live {s[ST_SAMPLE]} else {st_total(idx)}
+    let delta=if paired && !story {start} else {0i32}
+    let bands=if story {2i32} else {s[ST_BANDS]}
+    let mode=if story {0i32} else {s[ST_SCALE]}
+    let buf=[0u8;96]
+    let avg=[0u8;48]
+    let med=[0u8;48]
+    let plan=if live {s[ST_SIM+17]} else {st_plan(idx)}
+    let title:[u8]=if paired {if start==100000 {b"Start $1,000"} else {b"Start $10,000"}} else {st_plan_label(plan)}
+    rd_st_plot_text(mut f,a,233,42,title,24,17,st_white(),true,87,292,28)
+    if browse {st_group(mut buf,st_limit(idx).to_u64())
+        add(mut buf,b" rounds")}
+    else {put(mut buf,b"At round ")
+        st_group(mut buf,st_round(s,pos).to_u64())}
+    rd_st_plot_text(mut f,a,233,74,buf,19,16,st_muted(),false,60,346,23)
+    put(mut avg,b"Average ")
+    put(mut med,b"Median ")
+    if paired && !story && values[point+5]>delta {add(mut avg,b"+")}
+    if paired && !story && values[point+2]>delta {add(mut med,b"+")}
+    st_cash(mut avg,values[point+5]-delta)
+    st_cash(mut med,values[point+2]-delta)
+    let top=126i32
+    if tw(a,avg,20,true)+tw(a,med,20,true)+24>382 {
+        top=136
+        rd_st_plot_text(mut f,a,233,96,avg,17,13,st_gold(),true,42,382,19)
+        rd_st_plot_text(mut f,a,233,113,med,17,13,st_blue(),true,42,382,19)
+    } else {
+        rd_st_plot_text(mut f,a,136,101,avg,20,17,st_gold(),true,42,188,24)
+        rd_st_plot_text(mut f,a,331,101,med,20,17,st_blue(),true,236,188,24)
+    }
+    let low=values[point+5]-delta
+    let high=low
+    for i in first..last+1 {
+        let p=i.to_u64()*7
+        low=imin(low,imin(values[p+2],values[p+5])-delta)
+        high=imax(high,imax(values[p+2],values[p+5])-delta)
+        if mode!=1 && bands!=0 {
+            low=imin(low,values[p]-delta)
+            high=imax(high,values[p+4]-delta)
+        }
+    }
+    if paired && mode==0 {
+        low=if idx<677 {-152350} else {-204875}
+        high=if idx<677 {302825} else {1498775}
+    }
+    if story {low=0
+        high=2498775}
+    let nonnegative=low>=0
+    if low==high {let pad=imax(100,imax(high,-high)/20)
+        low-=pad
+        high+=pad}
+    let margin=imax(1,(high-low)/20)
+    low=if nonnegative {imax(0,low-margin)} else {low-margin}
+    high+=margin
+    if mode>=2 {low=s[ST_LAST_LOW]
+        high=s[ST_LAST_HIGH]}
+    if !story {
+        s[ST_LAST_LOW]=low
+        s[ST_LAST_HIGH]=high
+        if mode==1 {s[ST_SCALE]=2}
+    }
+    rd_rect(mut f,42,top,382,358-top,st_plot())
+    let xy=[0i32;903]
+    let start_round=rd_st_round(s,idx,first,story)
+    let end_round=rd_st_round(s,idx,last,story)
+    let clipped_high=false
+    let clipped_low=false
+    for i in first..last+1 {
+        let p=i.to_u64()*7
+        for k in 0u64..6 {
+            let value=values[p+k]-delta
+            xy[p+k]=357-st_coord(value,low,high,357-top)
+            if k==2 || k==5 || bands!=0 {
+                if value>high {clipped_high=true}
+                if value<low {clipped_low=true}
+            }
+        }
+        xy[p+6]=42+st_coord(rd_st_round(s,idx,i,story),start_round,end_round,381)
+        let prev=imax(first,i-1).to_u64()*7
+        if bands>0 {rd_st_segment(mut f,xy,prev,p,0,rgb(30,49,69))}
+        if bands>1 {rd_st_segment(mut f,xy,prev,p,1,rgb(44,73,102))}
+    }
+    if start-delta>=low && start-delta<=high {
+        let baseline=357-st_coord(start-delta,low,high,357-top)
+        for x in 42i32..424 {if (x-42)%8<4 {f[(466*baseline+x).to_u64()]=rgb(85,101,117)}}
+    }
+    let cursor=xy[point+6]
+    for y in top..358 {if (y-top)%5<2 {f[(466*y+cursor).to_u64()]=rgb(151,163,176)}}
+    for i in first..last+1 {
+        let p=imax(first,i-1).to_u64()*7
+        let q=i.to_u64()*7
+        rd_st_segment(mut f,xy,p,q,5,st_gold())
+        rd_st_segment(mut f,xy,p,q,2,st_blue())
+    }
+    for j in 0i32..2 {
+        let k=if j==0 {5u64} else {2u64}
+        let v=values[point+k]-delta
+        let half=3-j
+        if v>=low && v<=high {
+            let y=xy[point+k]
+            let x0=imax(42,cursor-half)
+            let y0=imax(top,y-half)
+            rd_rect(mut f,x0,y0,imin(423,cursor+half)-x0+1,imin(357,y+half)-y0+1,if j==0 {st_gold()} else {st_blue()})
+        }
+    }
+    for j in 0i32..2 {
+        buf[0]=0
+        st_axis(mut buf,if j==0 {high} else {low})
+        rd_st_tag(mut f,a,1,if j==0 {top+3} else {340},buf,15,st_muted(),false,6)
+    }
+    let balance:[u8]=if paired && !story {b"Gain/loss"} else {b"Balance"}
+    rd_st_tag(mut f,a,-1,top+3,balance,14,st_muted(),false,6)
+    let source:[u8]=if live {b"YOUR RUN "} else if !browse {b"POINTS "} else if paired {b"PAIRED "} else {b"EXAMPLES "}
+    put(mut buf,source)
+    st_group(mut buf,count.to_u64())
+    if count==1 {add(mut buf,b" session")} else {add(mut buf,b" sessions")}
+    rd_st_tag(mut f,a,0,top+3,buf,14,st_muted(),false,8)
+    buf[0]=0
+    if paired {
+        put(mut buf,b"Hi-Lo $5-$60 / Below $5: ")
+        let tenths=values[point+6]*1000/count
+        num(mut buf,tenths/10)
+        if tenths%10!=0 {add(mut buf,b".")
+            digit(mut buf,tenths%10)}
+        add(mut buf,b"%")
+    } else {
+        num(mut buf,if live {s[ST_SIM+15]} else {st_decks(idx)})
+        add(mut buf,b"D / ")
+        st_cash(mut buf,if live {s[ST_SIM+2]*100} else {st_unit(idx)})
+        add(mut buf,b" unit / ")
+        st_cash(mut buf,start)
+        add(mut buf,b" start")
+    }
+    rd_st_tag(mut f,a,0,top+22,buf,14,if paired {st_white()} else {st_muted()},paired,6)
+    let scale:[u8]=if mode==3 {b"LOCKED"} else if mode!=0 {b"MANUAL"} else if paired {b"SAME SCALE"} else {b"AUTO"}
+    rd_st_tag(mut f,a,-1,341,scale,13,st_muted(),false,4)
+    if clipped_high {rd_st_tag(mut f,a,0,top+41,b"Above view",14,rgb(255,141,107),true,8)}
+    if clipped_low {rd_st_tag(mut f,a,0,340,b"Below view",14,rgb(255,141,107),true,8)}
+    buf[0]=0
+    st_group(mut buf,start_round.to_u64())
+    rd_st_plot_text(mut f,a,57+(tw(a,buf,15,false)+1)/2,365,buf,15,13,st_muted(),false,57,352,19)
+    buf[0]=0
+    st_group(mut buf,end_round.to_u64())
+    rd_st_plot_text(mut f,a,409-tw(a,buf,15,false)/2,365,buf,15,13,st_muted(),false,57,352,19)
+    let limit=if live {s[ST_SIM]} else {st_limit(idx)}
+    let x0=85+st_coord(start_round,0,limit,295)
+    let x1=85+st_coord(end_round,0,limit,295)
+    rd_rect(mut f,85,391,296,4,rgb(85,101,117))
+    rd_rect(mut f,x0,391,imax(2,x1-x0+1),4,st_white())
+    rd_rect(mut f,85+st_coord(rd_st_round(s,idx,pos,story),0,limit,295),390,1,6,st_gold())
+    if story {return}
+    let hint:[u8]=if browse {b"RIGHT NEXT  LEFT SETUP"} else {b"RIGHT NEXT / LEFT PREV ROUND"}
+    rd_st_plot_text(mut f,a,233,410,hint,16,14,st_muted(),false,91,284,22)
+    let action:[u8]=match s[ST_GRAPH] {SM_COMPARE=>b"HOLD LEFT: COMPARE",SM_EXPLORE=>b"HOLD LEFT: EXPLORE",_=>b"HOLD LEFT: MENU"}
+    rd_st_plot_text(mut f,a,233,434,action,13,12,st_muted(),false,119,228,16)
+}
