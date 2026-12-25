@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en" data-build="web">
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';connect-src 'self' https://raw.githubusercontent.com;script-src 'unsafe-inline' 'wasm-unsafe-eval';style-src 'unsafe-inline'">
+<title>Blackjack Trainer in Blood</title>
+<style>
+*{box-sizing:border-box}html{background:#101216;color:#f4f6fa;font-family:system-ui,sans-serif;color-scheme:dark}body{margin:0;min-height:100svh;display:grid;place-items:center}main{padding:30px 0 24px;width:min(90vw,720px)}header,footer{display:flex;justify-content:space-between;align-items:center;gap:8px}h1{font-size:clamp(20px,3.7vw,31px);letter-spacing:-.05em;line-height:1;margin:0 0 6px}em{font-style:normal;color:#ff9191}p,small{color:#aeb9c6;font-size:14px;line-height:1.55;margin:0}button{font:inherit;cursor:pointer;touch-action:none;user-select:none;border:0;color:inherit;transition:transform .09s}button:focus-visible{outline:3px solid #ffbbbb;outline-offset:4px}#restart{font-size:13px;background:#262b30;padding:10px 14px;border-radius:10px}figure{margin:24px 0 18px;background:#020305;border-radius:13px;box-shadow:0 0 0 6px #272b32,0 12px 32px #0006;overflow:hidden;display:grid;place-items:center}canvas{display:block;width:100%;image-rendering:pixelated;aspect-ratio:16/9}canvas.flip{transform:rotate(180deg)}canvas.upright{transform:rotate(90deg);width:min(128vw,72vh);grid-area:1/1;max-width:none}figure:has(.upright){aspect-ratio:9/16;width:min(72vw,40.5vh);margin:24px auto}nav{display:flex;gap:14px;margin:24px 0 20px}nav button{width:50%;padding:15px 0;border-radius:12px;font-weight:650;display:flex;align-items:center;gap:8px;justify-content:center;background:#40464f;box-shadow:0 3px #282c32}#blue{background:#2b6ca7;box-shadow:0 3px #1b456e}nav button.active{transform:translateY(2px);filter:brightness(1.3)}kbd{font:500 12px system-ui;background:#15181d80;min-width:24px;padding:4px;border-radius:5px}footer{align-items:flex-start}footer p{max-width:480px}small{font-size:12px;white-space:nowrap}strong{color:#e7ebf0}details{margin-top:18px;color:#b2becc;font-size:14px}summary{cursor:pointer;margin-bottom:10px}details p{margin:6px 0}#status{color:#ffafad} @media(max-width:500px){footer{display:block}small{display:block;margin-top:14px}header p{font-size:12px}}
+#loading{font-size:15px;color:#fafafa;width:min(85%,34em);text-align:center}
+html[data-build=web]:not([data-ready]) canvas{display:none}
+html[data-build=web]:not([data-ready]) figure{aspect-ratio:16/9}
+html[data-build=web]:not([data-ready]) nav button{opacity:.55;cursor:wait}
+.credits{font-size:12px;margin-top:6px}
+a{color:#a9cfff;text-underline-offset:3px}
+details{margin-bottom:18px}
+</style>
+<main>
+<noscript>Turn on JavaScript to play Blackjack Trainer.</noscript>
+<header><div><h1>Blackjack Trainer <em>in Blood</em></h1><p>StickS3 · two buttons · virtual chips</p></div><button id="restart">Restart</button></header>
+<figure><p id="loading" role="status">Loading the game…</p><canvas width="240" height="135" aria-label="Blackjack table"></canvas></figure>
+<nav aria-label="StickS3 buttons">
+<button id="grey"><kbd>←</kbd> Grey</button>
+<button id="blue"><kbd>→</kbd> Blue</button>
+</nav>
+<footer><p id="guide"></p><small>240 × 135 · Blood / WASM</small></footer>
+<details><summary>How to play</summary>
+<p><strong>Keyboard</strong> · Use the arrow keys or G and B.</p>
+<p><strong>At the cut</strong> · Tap Grey to move the cut, Blue to accept. Hold Blue to pick a deck count. Hold Grey to alternate between 100% and 10% sound.</p>
+<p><strong>At the table</strong> · Grey hits, Blue stands or deals. Hold Grey for the menu, including double, split and surrender when allowed. Hold Blue to cycle Off, Test, Coach and Guide.</p>
+<p><strong>In menus</strong> · Tap Grey to move and Blue to select. Hold Grey to return to the game. Press both together to answer a count quiz. A hold takes 0.85 seconds. Special colors take 3 seconds.</p>
+<p><strong>Restart</strong> · Starts a new session and resets settings. The player loads the original assets from GitHub. No session is saved.</p>
+</details>
+<p id="status" role="alert"></p>
+<p class="credits">A <a href="https://github.com/xberenguer/blackjack-trainer-blood">Blood port</a> of <a href="https://github.com/xberenguer/blackjack-trainer">xberenguer’s Blackjack Trainer</a> · <a href="https://github.com/xberenguer/blackjack-trainer-blood/blob/main/NOTICE.md">Artwork and sound credits</a></p>
+<p class="credits"><a href="notices.txt">Blood runtime notices</a></p>
+</main>
+<script>
+'use strict';
+const $=q=>document.querySelector(q),canvas=$('canvas'),ctx=canvas.getContext('2d'),img=ctx.createImageData(240,135);
+// Only the Blood module ships with the player. Fetch the original four parts
+// from their pinned source and verify each one before decoding any of them.
+const files = {"base":"https://raw.githubusercontent.com/xberenguer/blackjack-trainer/60b75ea58fa9351d547349acd54545d49a634e3b/","parts":[["assets/fonts.bin",402392,"4d6f2aae8613c6a2e8db828ef36e9ff6a7b83441f6a44d5f19e99f9dc2ca65fc"],["assets/sprites.bin",1130120,"5a4aefe3ba89e10b419cc55ca24547adcd089a2779405d893823e84d7199c8e6"],["assets/audio.bin",841872,"88c32cc9c7237505f9e4b862f9af0818e70564d1459693462ddc6991c66ae344"],["src/reference_studies_data.bin",117013,"0ec9e936bafab4ec58332c683a620bd3abbc2c63adcea7348b53b90aea373b20"]],"bank":{"bytes":2547997,"sha256":"31fb466021edc0d6c77e7712ef4466b9c03076a5a8f1c6676061ceb01b1c7ecf"},"module":["trainer.wasm",721639,"752c52ae857145d58c656ffbd99c4ca5268e0ff29def8470e9af76072b6b099c"]};
+const loading = $('#loading');
+const restart = $('#restart');
+restart.disabled = true;
+$('#grey').disabled = $('#blue').disabled = true;
+const controller = new AbortController();
+const timer = setTimeout(() => controller.abort(), 45000);
+
+async function verify(data, size, expected, name) {
+  const raw = await crypto.subtle.digest('SHA-256', data);
+  const hex = Array.from(new Uint8Array(raw), b => b.toString(16).padStart(2, '0')).join('');
+  if (data.byteLength !== size || hex !== expected) throw Error('Unexpected ' + name);
+  return data;
+}
+async function get(base, [name, size, hash]) {
+  const response = await fetch(base + name, {
+    credentials: 'omit', referrerPolicy: 'no-referrer', signal: controller.signal
+  });
+  if (!response.ok) throw Error('Could not load ' + name);
+  return verify(new Uint8Array(await response.arrayBuffer()), size, hash, name);
+}
+async function launch() {
+  if (!globalThis.DecompressionStream || !crypto.subtle) {
+    loading.textContent = 'Open the game over HTTPS in a current version of Chrome, Firefox or Safari.';
+    return;
+  }
+  const [moduleBytes, ...parts] = await Promise.all([
+    get('', files.module), ...files.parts.map(part => get(files.base, part))
+  ]);
+  loading.textContent = 'Preparing the table…';
+  const compressed = parts.pop();
+  const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate'));
+  parts.push(await new Response(stream).arrayBuffer());
+  const assets = new Uint8Array(await new Blob(parts).arrayBuffer());
+  await verify(assets, files.bank.bytes, files.bank.sha256, 'asset bank');
+  run(moduleBytes, assets);
+  document.documentElement.dataset.ready = 'true';
+  loading.hidden = true;
+  restart.disabled = $('#grey').disabled = $('#blue').disabled = false;
+}
+launch().catch(error => {
+  controller.abort();
+  console.error(error);
+  loading.textContent = 'The game could not load or verify all its files. Check your connection and access to GitHub, then try again.';
+  restart.textContent = 'Retry';
+  restart.disabled = false;
+  restart.onclick = () => location.reload();
+}).finally(() => clearTimeout(timer));
+
+function run(moduleBytes, assets) {
+
+const b=new WebAssembly.Instance(new WebAssembly.Module(moduleBytes)).exports;
+b.__wasm_call_ctors?.();
+const words=135168,work=b.blood_alloc(words*4,16);
+const n=21504,state=b.blood_alloc(n*4,16),frame=b.blood_alloc(64800,16),bank=b.blood_alloc(assets.length,16);
+new Uint8Array(b.memory.buffer,bank,assets.length).set(assets);
+const s=new Int32Array(b.memory.buffer,state,n),pixels=new Uint16Array(b.memory.buffer,frame,32400);
+const keys=[$('#grey'),$('#blue')],down=[0,0],used=[false,false];
+let ac,source,playing=-1,epoch=0;
+const queue=[];
+function stopClip(){
+ if(source){source.onended=null;source.stop();source.disconnect();source=null}
+ playing=-1;
+}
+function interrupt(){if(playing===5||playing===6)stopClip()}
+function pump(){
+ if(!ac||source||!s[4109]||!s[4108])return;
+ while(queue.length){
+  const [i,force]=queue.shift();
+  const category=[0,1,4,11].includes(i)?1:[2,3,9].includes(i)?2:4;
+  if(force||(s[4110]&category)){play(i);break}
+ }
+}
+const clips=new DataView(assets.buffer,402392+1130120,841872);
+// Apply the Stick's binary32 gain and signed Q8 rounding before Web Audio.
+function coefficient(percent){
+ const master=Math.floor((percent*255+50)/100);
+ const magnification=Math.fround(Math.fround(2/5644768)/268435456);
+ return Math.fround(Math.fround(magnification*(master*master))*(255*255));
+}
+function playbackSample(raw,gain){
+ return Math.fround(Math.fround(raw*gain)*5644768)>>8;
+}
+function play(i){
+ if(!ac)return;
+ const off=clips.getUint32(8+i*4,true),count=clips.getUint32(off+4,true);
+ const clip=ac.createBuffer(1,count,clips.getUint32(off,true)),buf=clip.getChannelData(0);
+ const gain=coefficient(s[4108]);
+ for(let k=0;k<count;k++)buf[k]=playbackSample(clips.getInt16(off+8+k*2,true),gain)/32768;
+ const current=ac.createBufferSource();
+ playing=i;source=current;current.buffer=clip;
+ current.onended=()=>{
+  current.disconnect();
+  if(source===current){source=null;playing=-1;pump()}
+ };
+ current.connect(ac.destination);current.start();
+}
+function display(){
+ if(b.bj_draw(state,n,frame,32400,bank,assets.length)!==1)throw Error('Invalid asset bank.');
+ for(let i=0;i<32400;i++){
+  const p=pixels[i],r=p>>11,g=p>>5&63,l=p&31;
+  img.data.set([r<<3|r>>2,g<<2|g>>4,l<<3|l>>2,255],i*4);
+ }
+ ctx.putImageData(img,0,0);
+ const v=s[4096],portrait=v===88&&s[4098]<15;
+ canvas.classList.toggle('upright',portrait);
+ canvas.classList.toggle('flip',!portrait&&!!s[4112]);
+ canvas.style.filter='brightness('+Math.max(.16,s[4111]/255)+')';
+ $('#guide').textContent=v===26?'Grey moves the cut. Blue accepts it. Hold Blue to choose 1, 6 or 8 decks.':v===27?'Blue deals. Hold Grey for the menu.':v===28?'Grey hits. Blue stands or deals. Hold Grey for more moves and Blue for training modes.':v===41?'Grey subtracts. Blue adds. Press both together to submit.':v===88?'Grey goes back. Blue goes forward. Hold Blue to zoom.':'Grey moves through choices. Blue selects. Hold Grey to return to play.';
+ b.bj_step(state,n,-1,Math.floor(performance.now()-epoch));
+}
+function splitDraw(){return s[4096]===28&&s[4170]!==0&&s[15]>1&&s[4187]===0}
+function eventKey(c){
+ const now=Math.floor(performance.now()-epoch);
+ // A release or hold on the transition still belongs to the previous hand.
+ if(c&&splitDraw()&&advance(0,now))return;
+ advance(c,now);
+}
+function advance(c,now){
+ const oldMask=s[4110],oldVolume=s[4108],oldHand=s[4168],split=splitDraw();
+ let changed=b.bj_step(state,n,c,now);
+ if(!c&&s[20498]===1)changed|=b.bj_study(state,n,work,words,64);
+ const consumed=split&&(oldHand!==s[4168]||!s[4170]);
+ if(consumed)down.forEach((start,i)=>{if(start)used[i]=true});
+ if(changed<0)throw Error('Controller rejected a time or state value.');
+ if(!s[4109]||!s[4108]){stopClip();queue.length=0}
+ else if(oldMask!==s[4110]||oldVolume!==s[4108])stopClip();
+ if(s[4109]&&s[4108])for(let i=0;i<s[4181];i++){
+  if(queue.length>=15)queue.shift();
+  queue.push([s[4190+i],s[4179]>>i&1]);
+ }
+ if(changed)display();
+ pump();
+ return consumed;
+}
+function press(i){
+ if(down[i])return;
+ if(splitDraw())eventKey(0);
+ try{
+  if(window.AudioContext){ac??=new AudioContext();ac.resume().catch(()=>{})}
+ }catch{ac=undefined}
+ interrupt();down[i]=performance.now();keys[i].classList.add('active');
+ if(down[1-i]){
+  if(!used[0]&&!used[1]&&s[4096]===41)eventKey(120);
+  used.fill(true);
+ }
+}
+function hold(i){return i===1&&s[4096]===83&&s[4097]<2?3000:850}
+function release(i,cancel=false){
+ if(!down[i])return;
+ interrupt();const elapsed=performance.now()-down[i];
+ if(!used[i]&&!cancel){
+  if(elapsed>=hold(i))eventKey(i?104:109);
+  else if(elapsed<850)eventKey(i?98:103);
+ }
+ keys[i].classList.remove('active');down[i]=0;used[i]=false;
+}
+for(const [i,key] of keys.entries()){
+ key.onpointerdown=e=>{e.preventDefault();key.setPointerCapture(e.pointerId);press(i)};
+ key.onpointerup=()=>release(i);key.onpointercancel=()=>release(i,true);
+ key.oncontextmenu=e=>e.preventDefault();
+ key.onclick=e=>{if(!e.detail){press(i);release(i)}};
+}
+const index=e=>({KeyG:0,KeyB:1,ArrowLeft:0,ArrowRight:1})[e.code]??-1;
+window.onkeydown=e=>{if(!e.repeat&&!e.metaKey&&!e.ctrlKey&&index(e)>=0)press(index(e))};
+window.onkeyup=e=>{if(index(e)>=0)release(index(e))};
+window.onblur=()=>{release(0,true);release(1,true)};
+function init(){
+ stopClip();queue.length=0;window.onblur();
+ const sample=()=>crypto.getRandomValues(new Uint32Array(1))[0];
+ let pair;do pair=b.bj_colors(sample());while(pair<0);
+ if(b.bj_boot(state,n,sample(),sample(),pair)!==1)throw Error('Boot failed');
+ epoch=performance.now();display();
+}
+$('#restart').onclick=init;
+function loop(now){
+ try{
+  for(let i=0;i<2;i++)if(down[i]&&!used[i]&&now-down[i]>=hold(i)){used[i]=true;eventKey(i?104:109)}
+  eventKey(0);requestAnimationFrame(loop);
+ }catch(e){$('#status').textContent=e.message}
+}
+init();requestAnimationFrame(loop);
+
+}
+</script></html>
