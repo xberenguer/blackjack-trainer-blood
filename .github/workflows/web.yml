@@ -1,0 +1,88 @@
+name: Checks and web version
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    outputs:
+      web_wasm: ${{ steps.bundle.outputs.web_wasm }}
+      web_page: ${{ steps.bundle.outputs.web_page }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Install the pinned Blood compiler and host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld
+          bash tools/setup_web.sh "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+          echo "BUILD=$RUNNER_TEMP/host" >> "$GITHUB_ENV"
+          echo "SUPPLIED=$RUNNER_TEMP/upstream" >> "$GITHUB_ENV"
+      - name: Build the compact Blood game and test both board drivers
+        run: |
+          python3 -B tools/web.py inputs "$SUPPLIED"
+          bash build.sh --host
+          blood --db "$BUILD/db" test --release
+          python3 -B test/board/run.py
+          python3 -B waveshare/test/run.py
+          node test/board/preview.cjs "$BUILD"
+      - name: Stage the public player and test startup, play and recovery
+        id: bundle
+        run: |
+          python3 -B tools/web.py site "$BUILD" "$RUNNER_TEMP/site"
+          node test/web.cjs "$RUNNER_TEMP/site" "$SUPPLIED"
+          cd "$RUNNER_TEMP/site"
+          chmod 755 .
+          chmod 644 index.html trainer.wasm notices.txt
+          echo "web_wasm=$(sha256sum trainer.wasm | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "web_page=$(sha256sum index.html | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    needs: native
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: blackjack-blood-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: publish
+      - name: Verify live page and game bytes
+        env:
+          URL: ${{ steps.publish.outputs.page_url }}
+          WEB_PAGE: ${{ needs.native.outputs.web_page }}
+          WEB_WASM: ${{ needs.native.outputs.web_wasm }}
+        run: |
+          for attempt in {1..8}; do
+            if curl -fsSL --max-time 20 "${URL%/}/?check=${GITHUB_SHA}-$attempt" -o index.html &&
+               curl -fsSL --max-time 20 "${URL%/}/trainer.wasm?check=${GITHUB_SHA}-$attempt" -o trainer.wasm &&
+               printf '%s  index.html\n%s  trainer.wasm\n' "$WEB_PAGE" "$WEB_WASM" | sha256sum -c -; then
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1

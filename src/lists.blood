@@ -111,7 +111,7 @@ priv fn draw_list(mut f:[u16],a:[u8],s:[i32]) {
         if s[EDIT_MIN]!=0 {gfx_title(mut f,a,b"MINIMUM BET",sub,BG)}
         else {gfx_title(mut f,a,b"MAXIMUM BET",sub,BG)}
     } else {gfx_title(mut f,a,list_title(v),sub,BG)}
-    if v==V_MENU {label(mut f,a,232,6,b"v1.0.2",10,rgb(160,160,160),false,2)}
+    if v==V_MENU {label(mut f,a,232,6,b"v1.0.3",10,rgb(160,160,160),false,2)}
     let text=[0u8;512]
     let n=list_count(s)
     let j=0u64

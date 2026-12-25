@@ -50,15 +50,18 @@ def stock(data):
 
 
 # Prior builds are recognized only for validating their existing recovery sets.
+V102_APP_SHA = "af4be06e6e5573f6c47cc9492807d3425ce5b53cfc249d2acdd151a8a56cd4c1"
+V102_ROUND_REVISION_SHA = "98666ab61554e4e60d428c74c58a0325a3b757cfe9079924e293ea7cf577e65d"
 V101_APP_SHA = "82337ce44819190af8e9156b2d9120883738e1f4fd6e3bab81e16cf71e224a6a"
 V100_APP_SHA = "a7b70e0926c9e954ceb6916f8394d241bd4276212b19d1af0c2462f2f8954e1b"
 LEGACY_APP_SHA = "4a2f951e7f2eb3b8bd7dbe41f4ff00d4a880fa4a1093dddb049ddd5bcfc38b9a"
 
 
 def check_image(image, expected, *, for_recovery=False):
-    version = b"1.0.2-blood"
+    version = b"1.0.3-blood"
     if for_recovery:
-        version = {V101_APP_SHA: b"1.0.1-blood", LEGACY_APP_SHA: b"0.12.24-blood", V100_APP_SHA: b"1.0.0-blood"}.get(expected, version)
+        version = {V102_APP_SHA: b"1.0.2-blood", V102_ROUND_REVISION_SHA: b"1.0.2-blood",
+                   V101_APP_SHA: b"1.0.1-blood", LEGACY_APP_SHA: b"0.12.24-blood", V100_APP_SHA: b"1.0.0-blood"}.get(expected, version)
     require(0x100000 < len(image) <= LIMIT - APP and sha(image) == expected, "Wrong Blood image")
     require(image[:1] == b"\xe9" and image[2:4] == b"\0\x3f"
             and image[12:14] == b"\x09\0" and image[23] == 1

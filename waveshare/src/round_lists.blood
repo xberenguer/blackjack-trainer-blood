@@ -195,6 +195,6 @@ priv fn rd_lists(s:[i32],mut f:[u16],a:[u8])->bool {
     let hint=[0u8;48]
     rd_physical_hint(mut hint,rd_menu_hint(v,s[SELECTED]))
     rd_footer(mut f,a,hint)
-    if v==V_MENU {let _=rd_text(mut f,a,310,105,b"1.0.2",12,rgb(160,160,160),false,90)}
+    if v==V_MENU {let _=rd_text(mut f,a,310,105,b"1.0.3",12,rgb(160,160,160),false,90)}
     true
 }

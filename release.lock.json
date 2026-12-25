@@ -28,9 +28,9 @@
     }
   },
   "private_build": {
-    "version": "1.0.2",
-    "menu": "v1.0.2",
-    "firmware": "1.0.2-blood",
+    "version": "1.0.3",
+    "menu": "v1.0.3",
+    "firmware": "1.0.3-blood",
     "target": "M5Stack StickS3",
     "type": "app-only",
     "offset": "0x10000",
@@ -38,15 +38,15 @@
     "files": {
       "blood.bin": {
         "bytes": 3174608,
-        "sha256": "98666ab61554e4e60d428c74c58a0325a3b757cfe9079924e293ea7cf577e65d"
+        "sha256": "384d5350f49372dd2315b55f8b51c887d2c497e60b1191fee04f339fc8e47058"
       },
       "blood.elf": {
         "bytes": 3210568,
-        "sha256": "606eed0c4a66246398f3d08d9fc3c2dac0060020e882caba1a99d3e23b4c3697"
+        "sha256": "d9f3d72d1abf1d7bc703ae582415654ece22fa099f03160e612de4acb79caad0"
       },
       "trainer.wasm": {
         "bytes": 721639,
-        "sha256": "580ca8731eaa02632fc82d5c2b6bbfc8952dfe6f113264c39e48642949dc6419"
+        "sha256": "752c52ae857145d58c656ffbd99c4ca5268e0ff29def8470e9af76072b6b099c"
       },
       "bank.bin": {
         "bytes": 2547997,
@@ -55,9 +55,9 @@
     }
   },
   "waveshare": {
-    "version": "1.0.2",
-    "menu": "1.0.2",
-    "firmware": "1.0.2-blood",
+    "version": "1.0.3",
+    "menu": "1.0.3",
+    "firmware": "1.0.3-blood",
     "target": "Waveshare ESP32-S3-Touch-AMOLED-1.75C",
     "type": "app-only",
     "offset": "0x200000",
@@ -66,15 +66,15 @@
     "files": {
       "blood.bin": {
         "bytes": 3300496,
-        "sha256": "1de9dc145b927f31224e2192d872570cf44e821810927ec883108518b19bd83a"
+        "sha256": "9248339692095e961a3cd225c008ca856606751e3dffdb73db066b8f21dfa9cf"
       },
       "blood.elf": {
         "bytes": 3344024,
-        "sha256": "1db487f520d0fa691cbe6c888066db5cd9bf93f6312837b59cf4e567c1876c0e"
+        "sha256": "508732cfdd168bf527232b91b78fd248e34edcabd47c0114406cb551c5e06f67"
       },
       "trainer.wasm": {
         "bytes": 915964,
-        "sha256": "0ac54c67f3d978e8c5cc4f58321df0db04d528a23adea87edb1985c93192d4c2"
+        "sha256": "87cd1f519ac66afe7875e116ad06e5ea0b2bd8add9bd0e35d403e0da0cdfdfc1"
       },
       "bank.bin": {
         "bytes": 2547997,

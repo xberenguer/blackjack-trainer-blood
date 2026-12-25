@@ -1,11 +1,14 @@
 # Release notes
 
-## Unreleased · Waveshare 1.75C and illustrated guide
+## v1.0.3 · Waveshare 1.75C, browser play and device installation
 
 - Added the [round Blood build](docs/Waveshare.md) and a side-by-side player guide for both devices. The gallery uses synthetic hands and red felt with red backs.
 - Count assistance now follows what appeared during a deal, including switches out of Guide, exposed-card checkpoints and settlement.
 - Added regression tests for assistance, round display and sound drivers, and a second firmware link audit.
-- Menu and firmware version strings retain the v1.0.2 baseline. The [build lock](release.lock.json) identifies this revision separately from the existing StickS3 tag.
+- Added an online Blood player with verified game files and an offline build option.
+- Added a separate Blackjack Trainer in Blood entry in the web flasher. StickS3 has app and first-install images. Waveshare requires the factory layout and receives only an application update.
+- Added automated builds, [firmware packaging](docs/Releasing.md) and publication checks. Both menus now identify version 1.0.3. The [build lock](release.lock.json) pins the images.
+- The browser installation paths are in preview. Automated checks use simulated flash. Previous physical board results apply to the earlier images identified in the validation report.
 
 ## v1.0.2 · Red menus, study progress and playback
 

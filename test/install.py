@@ -24,7 +24,7 @@ BANK = b"synthetic assets" * 32
 ELF = b"synthetic ELF"
 
 
-def image():
+def image(version=b"1.0.3-blood"):
     data = bytearray(24)
     data[0:4] = bytes.fromhex("e905003f")
     struct.pack_into("<I", data, 4, 0x40378004)
@@ -32,7 +32,7 @@ def image():
     data[23] = 1
     drom = bytearray(0x27ffe0)
     drom[:4] = bytes.fromhex("3254cdab")
-    drom[16:48] = b"1.0.2-blood".ljust(32, b"\0")
+    drom[16:48] = version.ljust(32, b"\0")
     drom[48:80] = b"bj-blood-sticks3".ljust(32, b"\0")
     drom[144:176] = hashlib.sha256(ELF).digest()
     drom[180] = 16
@@ -159,6 +159,17 @@ class Installer(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             tool.transaction(self.opts, self.app, previous, self.out, self.dev,
                              lambda: tool.check_chip(self.dev, MAC, rom=False), esptool.write_flash)
+
+    def test_previous_build_only_for_verified_recovery(self):
+        previous = image(b"1.0.2-blood")
+        digest = tool.sha(previous)
+        with self.assertRaises(ValueError):
+            tool.check_image(previous, digest, for_recovery=True)
+        for pin in ("V102_APP_SHA", "V102_ROUND_REVISION_SHA"):
+            with patch.object(tool, pin, digest):
+                tool.check_image(previous, digest, for_recovery=True)
+                with self.assertRaises(ValueError):
+                    tool.check_image(previous, digest)
 
     def test_build_and_tamper(self):
         syms = dict(device_entry=0x40378004, device_main=0x42280020, device_vectors=0x40378000,

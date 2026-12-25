@@ -1,19 +1,23 @@
 # Blackjack Trainer in Blood
 
 <p>
-  <a href="docs/Install.md"><img src="docs/media/links/install.png" alt="Installation guide" width="218" height="48"></a>
-  <a href="#play-in-your-browser"><img src="docs/media/links/play.png" alt="Play in your browser" width="220" height="48"></a>
+  <a href="https://xn--sg8hhb.ws/flasher/?project=blackjack-blood"><img src="docs/media/links/install.png" alt="Install Blackjack Trainer in Blood on a device" width="218" height="48"></a>
+  <a href="https://xberenguer.github.io/blackjack-trainer-blood/"><img src="docs/media/links/play.png" alt="Play in your browser" width="220" height="48"></a>
 </p>
 
 Play blackjack with two buttons. Practice Hi-Lo counting, check a decision with Coach, or play a whole shoe and review your mistakes afterward. All chips are virtual.
 
-This [two-device build](CHANGELOG.md) is a standalone [Blood](https://github.com/anomalyco/blood) port of [xberenguer’s Blackjack Trainer](https://github.com/xberenguer/blackjack-trainer/tree/v0.12.24). The game, strategy, drills, menus and drawing code are written in Blood. Both ESP32-S3 builds run them natively. The offline browser version runs the same game through WebAssembly.
+This [two-device build](CHANGELOG.md) is a standalone [Blood](https://github.com/anomalyco/blood) port of [xberenguer’s Blackjack Trainer](https://github.com/xberenguer/blackjack-trainer/tree/v0.12.24). The game, strategy, drills, menus and drawing code are written in Blood. Both ESP32-S3 builds run them natively. The [browser game](https://xberenguer.github.io/blackjack-trainer-blood/) runs the StickS3 layout through WebAssembly.
+
+**Version 1.0.3** · [Releases](https://github.com/xberenguer/blackjack-trainer-blood/releases) · [How to install](docs/Install.md) · [How it was tested](docs/Validation.md)
+
+To play, press Blue twice to start a hand. To install, open the [web flasher](https://xn--sg8hhb.ws/flasher/?project=blackjack-blood) in desktop Chrome or Edge and choose your board. Check that the project says **Blackjack Trainer in Blood** before connecting.
 
 | M5Stack StickS3 | Waveshare AMOLED 1.75C |
 | :---: | :---: |
 | <a href="docs/media/compare/stick-table.png"><img src="docs/media/compare/stick-table.png" alt="StickS3 showing 2♥ and Q♦ against 5♥ on red felt with a red Stardust back" width="300" /></a> | <a href="docs/media/compare/waveshare-table.png"><img src="docs/media/compare/waveshare-table.png" alt="Waveshare round layout showing the same hand in red" width="300" /></a> |
 | **240 × 135** · Grey and Blue | **466 × 466** · Right and Left |
-| [Install on StickS3](docs/Install.md) · [Test results](docs/Validation.md) | [Build for Waveshare](docs/Waveshare.md) · [Test results](docs/Validation.md#waveshare-175c) |
+| [Install on StickS3](https://xn--sg8hhb.ws/flasher/?project=blackjack-blood&device=sticks3) · [Test results](docs/Validation.md) | [Install on Waveshare](https://xn--sg8hhb.ws/flasher/?project=blackjack-blood&device=waveshare175c) · [Test results](docs/Validation.md#waveshare-175c) |
 
 The pictures use red felt and red Stardust backs. On StickS3 that pair comes up **75%** of the time. You can [choose your own colors](#display) during play. Select a picture to enlarge it.
 
@@ -665,11 +669,13 @@ python3 -B test/board/run.py
 "$BLOOD_ESP_TOOLS/env/bin/python" -B test/install.py
 ```
 
-The [StickS3 installer](docs/Install.md) requires the stock v0.12.24 layout and checks a private rollback before writing. The image updates the app only. Use the [Waveshare instructions](docs/Waveshare.md) for the round board. The two images require different hardware and flash layouts.
+The [offline StickS3 installer](docs/Install.md#app-only-installation-on-a-paired-sticks3) requires the stock v0.12.24 layout and checks a private rollback before writing. The image updates the app only. Use the [Waveshare instructions](docs/Waveshare.md) for the round board. The two images require different hardware and flash layouts.
 
 ### Play in your browser
 
-After the [host build](docs/Toolchain.md), run the preview generator.
+[Open Blackjack Trainer in Blood](https://xberenguer.github.io/blackjack-trainer-blood/) on your phone or computer. The player loads the original files from the pinned GitHub revision and verifies them before starting. Press Blue twice to deal. Use Grey to hit or Blue to stand. Hold Grey for the menu. Restart clears your session.
+
+For an offline copy, complete the [host build](docs/Toolchain.md) and run the preview generator.
 
 ```bash
 python3 -B tools/preview.py "$BUILD"
@@ -679,7 +685,7 @@ Open `Play Blood.html` in the build directory. Press **G** or **←** for Grey a
 
 ## Releases and verification
 
-The [release notes](CHANGELOG.md) describe what changed in Blood. The [engine results](docs/Engine.md) cover 17,780 simulated rounds. The [validation report](docs/Validation.md) separates the host comparisons from tests on each physical board. On the [physical Waveshare](docs/Validation.md#physical-waveshare), 751 sampled states and 169 full screens matched, including a 100-round run. The latest StickS3 scoring fix has passed host tests and awaits a hardware run. The menu and firmware keep the 1.0.2 version strings. The [build lock](release.lock.json) identifies both images by hash.
+The [release notes](CHANGELOG.md) describe what changed in Blood. The [engine results](docs/Engine.md) cover 17,780 simulated rounds. The [validation report](docs/Validation.md) separates the host comparisons from tests on each physical board. On the [physical Waveshare](docs/Validation.md#physical-waveshare), 751 sampled states and 169 full screens matched, including a 100-round run. Those device results were recorded on earlier builds. Version 1.0.3 passed host tests and simulated installations. Its browser flashing path awaits physical qualification. The [build lock](release.lock.json) identifies both images by hash.
 
 [Coverage and limits](docs/Coverage.md) explain the differences that matter when comparing the builds. The animations in this guide use synthetic deals at the original display intervals. They show the order of play and do not measure hardware speed.
 
@@ -687,4 +693,4 @@ The [release notes](CHANGELOG.md) describe what changed in Blood. The [engine re
 
 Thanks to [xberenguer](https://github.com/xberenguer/blackjack-trainer) for Blackjack Trainer, the training material, the screen layouts and the illustrated guide adapted here. This independent port uses [Blood](https://github.com/anomalyco/blood). It has no affiliation with a casino or VideoPoker.com.
 
-The [credits and notices](NOTICE.md) cover the original project, inherited artwork, fonts and sounds. Review the rights for visible third-party material before publishing illustrations. The source package excludes firmware, raw game asset banks, player data, USB identities and private backups.
+The [credits and notices](NOTICE.md) cover the original project, inherited artwork, fonts and sounds. Review the rights for visible third-party material before publishing illustrations. The source tree excludes firmware, raw game asset banks, player data, USB identities and private backups. [Firmware releases](https://github.com/xberenguer/blackjack-trainer-blood/releases) include the embedded game data and notices. See [automated builds and releases](docs/Releasing.md).

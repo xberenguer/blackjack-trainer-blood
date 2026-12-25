@@ -39,7 +39,7 @@ The reference host was Linux aarch64 with glibc 2.43, Python 3.14.10, Bash, GNU 
 
 ### Blood
 
-Obtain the Linux ARM64 distribution of [Blood](https://github.com/anomalyco/blood) 0.0.22, build `8172ba85`, store vintage `97d9c993`. Keep the complete distribution together, with `blood` and `std-store/` under `$BLOOD_BIN`. Verify it with the host check before invoking the package. Blood can try to fetch a different compiler when a project pin is missing. The executable SHA-256 is `48eceb493da93ef4e7f7da98d719229f9f99392cf71f19b779f6cab2501159de`. This is an installed-file hash. No Blood archive digest is assumed.
+Obtain the Linux ARM64 distribution of [Blood](https://github.com/anomalyco/blood) 0.0.22, build `8172ba85`, store vintage `97d9c993`. Keep the complete distribution together, with `blood` and `std-store/` under `$BLOOD_BIN`. Verify it with the host check before invoking the package. Blood can try to fetch a different compiler when a project pin is missing. The executable SHA-256 is `48eceb493da93ef4e7f7da98d719229f9f99392cf71f19b779f6cab2501159de`. This is an installed-file hash. The [automated setup](../tools/setup_web.sh) also verifies the SHA-256 of the compressed official distribution.
 
 ### Host LLVM from Rust 1.93.0
 
@@ -105,7 +105,7 @@ For an optional second board run with memory and undefined-behavior checks, use 
 "$BLOOD_ESP_TOOLS/env/bin/python" -B test/install.py -v
 ```
 
-The v1.0.2 installer suite runs 14 tests using an in-memory model. See [installation and recovery](Install.md) for the separate board procedure.
+The installer suite runs synthetic tests using an in-memory model. See [installation and recovery](Install.md) for the separate board procedure.
 
 ## Prepare the private bank and build offline
 

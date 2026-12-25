@@ -1,6 +1,21 @@
-# Blood v1.0.2 validation against Blackjack Trainer v0.12.24
+# Blood validation against Blackjack Trainer v0.12.24
 
-The two layouts share the Blood engine. The host suite checked **142,793 engine snapshots**, including **17,780 rounds**, with separate screen comparisons for the [StickS3](#controller-comparison) and [Waveshare](#waveshare-175c). The released StickS3 tag and this two-device development revision share the same menu version. Use the [build hashes](../release.lock.json) to tell them apart.
+## Version 1.0.3
+
+The menu label and firmware descriptor changed for this release. Game logic is unchanged from the two-device revision at [f449122](https://github.com/xberenguer/blackjack-trainer-blood/commit/f449122f60ff1f21b1d00cc058dcc00863dcc729). The screenshot gallery and full gameplay comparisons below were produced before the version change.
+
+| Target | Application size | SHA-256 |
+| --- | ---: | --- |
+| StickS3 | 3,174,608 | `384d5350f49372dd2315b55f8b51c887d2c497e60b1191fee04f339fc8e47058` |
+| Waveshare 1.75C | 3,300,496 | `9248339692095e961a3cd225c008ca856606751e3dffdb73db066b8f21dfa9cf` |
+
+Both builds passed their link and image checks. The host ran 21 Blood tests, both board simulations, the offline installer tests and nine packaging tests. The web flasher accepted the two release applications in simulated flash, detected an identical repeat and restored the original simulated bytes. These checks used no physical USB device. Browser installation remains in preview.
+
+The browser player passed cut, deal, menu, restart and retry checks in Chrome at desktop and phone screen sizes. The [automation](Releasing.md) tests damaged inputs and checks deployed page and WebAssembly hashes.
+
+## Earlier two-device comparison
+
+The two layouts share the Blood engine. The host suite checked **142,793 engine snapshots**, including **17,780 rounds**, with separate screen comparisons for the [StickS3](#controller-comparison) and [Waveshare](#waveshare-175c). The tested StickS3 tag and two-device development revision both displayed 1.0.2. The hardware sections identify the images used.
 
 The references were xberenguer’s StickS3 and Waveshare editions at revision `60b75ea58fa9351d547349acd54545d49a634e3b`. A separate native process ran the Rust controller for comparisons. The reference harness, comparison scripts, board automation and raw captures are private. This report summarizes the evidence and identifies the tests included in the public source. See [coverage and differences](Coverage.md) for the limits of the comparisons.
 
@@ -13,7 +28,7 @@ The references were xberenguer’s StickS3 and Waveshare editions at revision `6
 
 ## Independent version comparison
 
-The main menu in [lists.blood](../src/lists.blood) shows `v1.0.2`. The [ESP application descriptor](../device/boot.S) reads `1.0.2-blood`. The supplied release stays pinned at `v0.12.24`. The [implementation audit](Implementation.md) follows the Blood functions from source to the linked firmware.
+The comparison build displayed `v1.0.2` and used the application descriptor `1.0.2-blood`. The supplied release stays pinned at `v0.12.24`. The [implementation audit](Implementation.md) follows the Blood functions from source to the linked firmware.
 
 The private harness checks the source digests and builds a temporary reference with the port’s version text and the six shared menu colors below. Each RGB triplet swaps its red and blue values before conversion to the Stick’s RGB565 format. Anti-aliased text and fading list rows are drawn again with these colors. The tests compare all 32,400 pixels, including blended edges. The supplied archive and its extracted contents remain unchanged.
 

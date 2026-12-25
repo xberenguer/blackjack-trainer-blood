@@ -1,0 +1,74 @@
+name: Firmware and flasher release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified two-device version in release.lock.json
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14'
+      - name: Install and verify pinned tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld
+          bash tools/setup_web.sh "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+          echo "BLOOD_ESP_TOOLS=$RUNNER_TEMP/device-tools" >> "$GITHUB_ENV"
+          echo "SUPPLIED=$RUNNER_TEMP/upstream" >> "$GITHUB_ENV"
+      - name: Build, verify and test both boards
+        run: |
+          bash tools/setup_firmware.sh
+          bash tools/build_release.sh "$RUNNER_TEMP/out" "$BLOOD_ESP_TOOLS/stock.bin"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+        with:
+          name: blood-firmware
+          path: ${{ runner.temp }}/out/release/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    needs: firmware
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: blood-stable-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      checks: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: blood-firmware
+          path: ${{ runner.temp }}/release
+      - name: Verify version, source, checks and assets before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash tools/publish_release.sh "$RUNNER_TEMP/release"

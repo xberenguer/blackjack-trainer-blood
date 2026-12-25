@@ -2,15 +2,24 @@
 
 **Choose your device.** For the round display, follow the [Waveshare 1.75C build and layout guide](Waveshare.md). The commands below are exclusively for StickS3.
 
+## Install from your browser
+
+Open the [web flasher](https://xn--sg8hhb.ws/flasher/?project=blackjack-blood) in desktop Chrome or Edge. Connect one supported board by USB with a data cable and close other serial clients. Select **Blackjack Trainer in Blood** for the exact board. The original Blackjack Trainer is a separate entry.
+
+- [M5Stack StickS3](https://xn--sg8hhb.ws/flasher/?project=blackjack-blood&device=sticks3) requires 8 MiB of flash. Review the proposed update or installation plan and keep the recovery download private.
+- [Waveshare 1.75C](https://xn--sg8hhb.ws/flasher/?project=blackjack-blood&device=waveshare175c) requires 32 MiB of flash and the [supported factory layout](Waveshare.md#installation-limits). Only the application changes. Stop if the device has a custom launcher or partition map.
+
+Read the plan before confirming. Keep the board connected through verification and restart. If the flasher rejects the device or layout, stop and check the exact model and firmware. After the cut screen appears, tap Blue twice on StickS3 or Left twice on Waveshare. These browser installation paths are in preview. See the [test scope](Validation.md).
+
 ## App-only installation on a paired StickS3
 
 This offline Linux tool targets a physically identified M5Stack StickS3. Check the board label and your trusted pairing record. A USB identifier alone cannot establish the board model. Never use these commands on another product, a launcher or a multigame setup.
 
-**Install requires the unmodified official xberenguer/blackjack-trainer v0.12.24.** This tool cannot perform initial setup, migrate another layout or update an existing Blood app in place. If v1.0.1 is installed, first [restore the original app](#restore-the-original-app) with that installation’s recovery set. After verifying stock recovery, prepare a fresh v1.0.2 installation and keep both recovery sets.
+**The offline tool requires the unmodified official xberenguer/blackjack-trainer v0.12.24.** This tool cannot perform initial setup, migrate another layout or update an existing Blood app in place. If an earlier Blood version is installed, first [restore the original app](#restore-the-original-app) with that installation’s recovery set. After verifying stock recovery, prepare a fresh v1.0.3 installation and keep both recovery sets.
 
 **Every command that connects resets the running session.** Finish play first. Use stable power and a reliable USB data cable. Close other serial clients and keep the board connected. The installation rewrites a single application slot. A disconnect can leave it unable to boot until recovery. The install and restore commands were tested with synthetic flash. See [hardware validation](Validation.md) for the separate deployment and physical readback checks.
 
-The [current build record](../release.lock.json) identifies a 3,174,608-byte app-only image, descriptor `1.0.2-blood` and menu label `v1.0.2`. The SHA-256 for `blood.bin` is `98666ab61554e4e60d428c74c58a0325a3b757cfe9079924e293ea7cf577e65d`. Keep the stock firmware and installer hashes separate.
+The [current build record](../release.lock.json) identifies a 3,174,608-byte app-only image, descriptor `1.0.3-blood` and menu label `v1.0.3`. The SHA-256 for `blood.bin` is `384d5350f49372dd2315b55f8b51c887d2c497e60b1191fee04f339fc8e47058`. Keep the stock firmware and installer hashes separate.
 
 ## Prepare
 
@@ -59,9 +68,9 @@ After the board restarts and the same by-id link returns, inspect boot and contr
 
 ## Restore the original app
 
-Restore returns the board to the stock image captured before installation. To recover a v1.0.1 installation, use that transaction’s saved `IMAGE_SHA`, then rebuild the `pair` array above. Bash arrays retain their old values when variables change.
+Restore returns the board to the stock image captured before installation. To recover an earlier installation, use that transaction’s saved `IMAGE_SHA`, then rebuild the `pair` array above. Bash arrays retain their old values when variables change.
 
-The [installer](../tools/install.py) accepts the exact pinned v1.0.1, v1.0.0 and pre-release `0.12.24-blood` images for recovery only. The v1.0.1 image digest is `82337ce44819190af8e9156b2d9120883738e1f4fd6e3bab81e16cf71e224a6a`. A digest alone cannot replace the transaction’s original backup. If the earlier app was installed by a different tool, use that tool’s verified rollback procedure.
+The [installer](../tools/install.py) accepts the exact pinned v1.0.2, v1.0.1, v1.0.0 and pre-release `0.12.24-blood` images for recovery only. The v1.0.1 image digest is `82337ce44819190af8e9156b2d9120883738e1f4fd6e3bab81e16cf71e224a6a`. A digest alone cannot replace the transaction’s original backup. If the earlier app was installed by a different tool, use that tool’s verified rollback procedure.
 
 Use the original **install** transaction directory as an absolute path in `INSTALL_DIR`. Set `ORIGINAL_SHA` to the saved full 8 MiB original SHA-256. Keep `IMAGE_SHA` set to the Blood app digest used for installation. Recovery uses `flash.bin`, `flash-copy.bin`, `app.bin`, `rollback.bin` and `plan.json` from that directory. The live board must match the recorded installation. Changed data outside the original programming window blocks automatic rollback, including any changed saves.
 
