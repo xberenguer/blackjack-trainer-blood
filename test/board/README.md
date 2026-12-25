@@ -18,13 +18,16 @@ firmware image, commercial assets, game engine, downloads or Xtensa SDK.
 - `controls.c` feeds key samples and command bytes into the actual debounce,
   release, seed and input routines. A stub controller advances a simulated
   split hand. The cases include both keys, other seats, both transition
-  types, subsequent taps, holds, the count chord, invalid seed messages
+  types, a release or hold recognized on the transition poll, subsequent taps,
+  the count chord, invalid seed messages
   and a mute request during a partial command.
 - `audio.c` checks the clock divider, pin selection and stereo packing with
   synthetic lengths for all 14 cue numbers. One numeric sentinel and otherwise
   empty buffers stay in memory. It checks queue order, category filtering,
   auditions, interruption, descriptor ownership, recovery from a failed
-  power-controller transaction and a stalled transfer restart. No sound is
+  power-controller transaction, stalled transfers and DMA faults. It checks
+  that unread samples survive successful recovery and output stays silent
+  after a failed restart. No sound is
   played.
 - The stream test checks 16 consecutive cues without a DMA restart and a
   simulated 104 ms rendering delay. The steady queue of eight 256-frame pages
@@ -32,6 +35,22 @@ firmware image, commercial assets, game engine, downloads or Xtensa SDK.
   extend it to eleven pages before rendering and drains back to eight.
   Another 3,000 simulated transfers vary the number of released pages, checking
   ownership, cue accounting, uninterrupted output and the mute latch.
+
+## Browser control timing
+
+After building the browser game, run the following optional Node.js test.
+Pass the build directory containing `trainer.wasm` and `bank.bin`.
+
+```sh
+node test/board/preview.cjs "$BUILD"
+```
+
+The test runs the preview script with the compiled game and a simulated
+clock. It opens no browser and plays no sound. Seed 10 deals a pair on
+the first round. At the end of the 900 ms split reveal, the test checks
+a release and a hold of each button. A press that started during the
+reveal must leave the first hand ready to play. A new Blue press at or
+after that boundary must stand on the first hand and activate the second.
 
 ## Silent hardware diagnostics
 

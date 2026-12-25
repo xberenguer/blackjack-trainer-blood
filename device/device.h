@@ -24,6 +24,7 @@ void device_consume_release_tails(void);
 
 void app_init(void);
 int app_step(int event, uint32_t ms);
+int app_split_reveal(void); /* The player's own queued split draw. */
 void app_presented(void);
 void app_render(void);
 void app_status(void); /* Call device_puts/device_int. No newline. */

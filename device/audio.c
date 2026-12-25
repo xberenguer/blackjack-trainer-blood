@@ -309,10 +309,14 @@ static void feed_dma(unsigned target) {
     if (I2S(0x0c)&BIT(3)) { ++hung; I2S(0x18)=BIT(3); }
     if ((flags&(BIT(2)|BIT(3))) || now-progress>450) {
         ++underruns;
-        playing=-1;
+        /* Keep the unread portion when replacing the failed DMA
+         * transfer. Prime the restart with silence without advancing pcm. */
+        uint32_t unread=remaining;
         remaining=buffered=0;
         (void)amplifier(0);
         if (!packets || !restart()) { active=0; DMA(0x80)|=BIT(20); }
+        else remaining=unread;
+        if (!remaining) playing=-1;
         return;
     }
     while (submitted && !(ring[page].flags&BIT(31))) {

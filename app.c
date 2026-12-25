@@ -24,10 +24,13 @@ int app_hold_ms(int button) {
     return button==0 && S[4096]==83 && S[4097]<2 ? 3000:850;
 }
 int app_combo(void) { return S[4096]==41; }
+int app_split_reveal(void) {
+    return S[4096]==28 && S[4170]!=0 && S[15]>1 && S[4187]==0;
+}
 int app_step(int event,uint32_t ms) {
     if(failed) return 0;
     int reveal=S[4168];
-    int split=S[4096]==28 && S[4170]!=0 && S[15]>1 && S[4187]==0;
+    int split=app_split_reveal();
     int dirty=bj_step(STATE,event,(int32_t)(ms-epoch));
     if(dirty<0) { failed=2; return 0; }
     if (split && (reveal!=S[4168] || !S[4170])) device_consume_release_tails();

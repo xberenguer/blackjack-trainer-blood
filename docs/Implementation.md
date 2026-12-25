@@ -12,7 +12,7 @@
 
 ## Source inventory
 
-The v1.0.0 public package contains **46 `.blood` files totaling 315,435 bytes** including [package.blood](../package.blood) and 45 files under `src`. [Validation results](Validation.md) also report comparisons with the original game conducted separately. Only the public tests listed above are included here.
+The v1.0.1 public package contains **46 `.blood` files totaling 315,662 bytes** including [package.blood](../package.blood) and 45 files under `src`. [Validation results](Validation.md) also report comparisons with the original game conducted separately. Only the public tests listed above are included here.
 
 The repository preserves the source extensions and uses no language overrides. GitHub’s [language statistics](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-repository-languages) depend on which files Linguist recognizes and [counts](https://github.com/github-linguist/linguist/blob/main/docs/how-linguist-works.md). The resulting percentages can include tooling and test files. To see what goes into the device image, check the actual link below.
 
@@ -26,7 +26,7 @@ bash build.sh
 python3 -B tools/check_link.py
 ```
 
-[check_link.py](../tools/check_link.py) uses `BUILD`, `BLOOD_DEVICE_OUT` and the Xtensa tools selected by `CROSS_COMPILE` or `BLOOD_ESP_TOOLS`. The v1.0.0 release passed all three checks.
+[check_link.py](../tools/check_link.py) uses `BUILD`, `BLOOD_DEVICE_OUT` and the Xtensa tools selected by `CROSS_COMPILE` or `BLOOD_ESP_TOOLS`. The v1.0.1 release passed all three checks.
 
 1. **Source.** The checker counts Blood files, rejects Rust sources, templates and package manifests, then reads the Blood exports and checks the expected [build](../build.sh) and [link](../device/build.sh) recipes.
 2. **Build.** The manifest, generated C header, WebAssembly, LLVM output and native object agree on `bj_boot`, `bj_colors`, `bj_step`, `bj_draw` and `bj_focus`. The WebAssembly module has no imports.

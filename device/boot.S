@@ -328,7 +328,7 @@ device_entry:
 /* Fixed fields of the 256-byte ESP app descriptor. ELF hash filled by esptool. */
 .section .appdesc,"a",@progbits
     .long 0xabcd5432,0,0,0
-    .asciz "1.0.0-blood"
+    .asciz "1.0.1-blood"
 .org 48
     .asciz "bj-blood-sticks3"
 .org 80

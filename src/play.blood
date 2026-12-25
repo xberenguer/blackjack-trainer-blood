@@ -108,7 +108,12 @@ priv fn choose(mut s:[i32],act:i32) {
         let raw=[0.0f64;5]
         let evaluated=ev_analyze(s,mut values,mut raw)
         s[k+16]=evaluated
-        for j in 0u64..6 {s[k+17+j]=values[j]}
+        // Review displays only the chosen EV and its distance from the best.
+        // Save both exactly. Rounding before scaling by a wager can lose a cent.
+        let index=if act>=5 {act-5} else {act}
+        session_store(mut s,k+17,raw[index.to_u64()])
+        session_store(mut s,k+19,ev_gap(raw,evaluated,index))
+        s[k+22]=values[5]
         s[k+23]=s[h]
         s[k+24]=if act>=5 {1+2*yes(s[1]>=s[315]/2)} else {eng_legal(s)}
         for j in 0u64..5 {s[k+25+j]=0

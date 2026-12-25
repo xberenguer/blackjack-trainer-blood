@@ -34,11 +34,8 @@ priv fn training_ev(mut f:[u16],a:[u8],s:[i32]) {
         mask=s[k+24]
         available=s[k+16]
         policy=s[k+12]
-        v=s[k+17+index.to_u64()].to_f64()/1000000.0
-        for j in 0u64..5 {
-            let delta=s[k+17+j].to_f64()/1000000.0-v
-            if (mask&(1i32<<j.to_i32()))!=0 && delta>loss {loss=delta}
-        }
+        v=session_real(s,k+17)
+        loss=session_real(s,k+19)
     } else if !history {
         insurance=s[0]==2
         wager=s[4215]

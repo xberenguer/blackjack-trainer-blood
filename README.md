@@ -1,6 +1,6 @@
 # Blackjack Trainer in Blood
 
-**[v1.0.0](CHANGELOG.md) · M5Stack StickS3 · [Written in Blood](docs/Implementation.md)**
+**[v1.0.1](CHANGELOG.md) · M5Stack StickS3 · [Written in Blood](docs/Implementation.md)**
 
 Play blackjack with two buttons. Test a decision, switch on coaching, or work through the count one card at a time. The trainer uses virtual chips and runs offline.
 
@@ -52,4 +52,4 @@ The round Waveshare 1.75C remains a future target. For the original devices and 
 
 ## Project status
 
-The main menu shows `v1.0.0`. The device image identifies itself as `1.0.0-blood`. All 355 scripted screens on the StickS3 matched the expected v1.0.0 display. The [test report](docs/Validation.md) covers 35,213 host checkpoints, comparisons with the original version text and the limits of the hardware tests. The [engine report](docs/Engine.md) covers 17,780 simulated rounds. Read [the notices](NOTICE.md) for attribution and the scope of this source release.
+The main menu shows `v1.0.1`. The device image identifies itself as `1.0.1-blood`. All 430 scripted checkpoints across 44 views on the StickS3 matched the expected v1.0.1 display and shared game state. The [test report](docs/Validation.md) covers 35,465 host checkpoints, comparisons with the original version text and the limits of the hardware tests. The [engine report](docs/Engine.md) covers 17,780 simulated rounds. Read [the notices](NOTICE.md) for attribution and the scope of this source release.

@@ -1,5 +1,14 @@
 # Release notes
 
+## v1.0.1 · Decision review and split controls
+
+- EV Review now keeps full precision until it displays the value and cost of a decision. This corrects rounding differences of a cent on some wagers.
+- Holding Blue on Seat Cards now shows the training mode for one second. The final two Rules pages keep their page controls visible.
+- Releasing a button during a split reveal no longer acts on the next hand when the release and the transition occur in the same poll. The offline preview follows the same timing.
+- After a successful recovery from an audio buffer underrun, playback continues with the unread samples. A failed recovery leaves the output silent.
+
+The menu shows `v1.0.1`. The application reports `1.0.1-blood`. The original art, sound bank, rules and starting color probabilities are unchanged from v1.0.0. See the [validation results](docs/Validation.md) for the checks and remaining limits.
+
 ## v1.0.0 · Blackjack Trainer in Blood
 
 The first standalone StickS3 release of the Blood port follows [Blackjack Trainer v0.12.24 by xberenguer](https://github.com/xberenguer/blackjack-trainer/tree/v0.12.24). The port has its own release number. The main menu shows `v1.0.0` and the application descriptor reads `1.0.0-blood`.

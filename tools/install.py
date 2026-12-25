@@ -49,13 +49,15 @@ def stock(data):
     require(sha(data[APP:APP + STOCK_LEN]) == STOCK_SHA, "Expected stock v0.12.24 app")
 
 
-# The original private build can only be used to validate its existing
-# recovery set. New installations and verification require this release.
+# Prior builds are recognized only for validating their existing recovery sets.
+V100_APP_SHA = "a7b70e0926c9e954ceb6916f8394d241bd4276212b19d1af0c2462f2f8954e1b"
 LEGACY_APP_SHA = "4a2f951e7f2eb3b8bd7dbe41f4ff00d4a880fa4a1093dddb049ddd5bcfc38b9a"
 
 
 def check_image(image, expected, *, for_recovery=False):
-    version = b"0.12.24-blood" if for_recovery and expected == LEGACY_APP_SHA else b"1.0.0-blood"
+    version = b"1.0.1-blood"
+    if for_recovery:
+        version = {LEGACY_APP_SHA: b"0.12.24-blood", V100_APP_SHA: b"1.0.0-blood"}.get(expected, version)
     require(0x100000 < len(image) <= LIMIT - APP and sha(image) == expected, "Wrong Blood image")
     require(image[:1] == b"\xe9" and image[2:4] == b"\0\x3f"
             and image[12:14] == b"\x09\0" and image[23] == 1

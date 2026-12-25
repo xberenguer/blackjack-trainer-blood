@@ -261,7 +261,7 @@ pub fn draw(mut s:[i32],mut f:[u16],a:[u8])->i32 {
     else if v>=V_DEVIATION_TARGET && v<=V_DEVIATION_POLICY {drill_screen(mut f,a,s)}
     else if v>=V_ANALYSIS_SUMMARY && v<=V_ANALYSIS_ASSUMPTIONS {session_screen(mut f,a,s)}
     else {draw_info(mut f,a,s)}
-    if s[TOAST_TILL]!=0 && (v==V_TABLE || v==V_CUT || v==V_BURN || v==V_COACH_CHECK || v==V_ROUND_REVIEW || v==V_WAGER || v==V_RULES || v==V_NOTICE || v==V_CARDS || v==V_HINT || v==V_CONTROLS || v==V_TRAINING_STATS || v==V_TRAINING_REVIEW || v==V_PROFILE || v==V_ACTION_EV || v==V_EV_REVIEW || v==V_BANKROLL) {toast(mut f,a,s)}
+    if s[TOAST_TILL]!=0 && (v==V_TABLE || v==V_CUT || v==V_BURN || v==V_COACH_CHECK || v==V_ROUND_REVIEW || v==V_WAGER || (v==V_RULES && s[PAGE]<5) || v==V_NOTICE || v==V_CARDS || v==V_SEAT_CARDS || v==V_HINT || v==V_CONTROLS || v==V_TRAINING_STATS || v==V_TRAINING_REVIEW || v==V_PROFILE || v==V_ACTION_EV || v==V_EV_REVIEW || v==V_BANKROLL) {toast(mut f,a,s)}
     1
 }
 pub fn main() {

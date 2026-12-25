@@ -4,7 +4,7 @@ This offline Linux tool targets one physically identified M5Stack StickS3 with t
 
 **Every command that connects resets the running session.** Finish play first. Use stable power and a reliable USB data cable. Close other serial clients and keep the board connected. The installation rewrites a single application slot. A disconnect can leave it unable to boot until recovery. The install and restore commands have been tested with synthetic flash. The verify command also passed on the paired physical board. The private installation used a separate deployment script with a full backup and readback. See [hardware validation](Validation.md).
 
-The port version is **v1.0.0**. Verify that the application descriptor is `1.0.0-blood` and the image matches [the release lock](../release.lock.json). The stock firmware baseline retains its upstream version number. Do not use the upstream app or installer hash for the Blood application.
+The port version is **v1.0.1**. Verify that the application descriptor is `1.0.1-blood` and the image matches [the release lock](../release.lock.json). The stock firmware baseline retains its upstream version number. Do not use the upstream app or installer hash for the Blood application.
 
 ## Prepare
 

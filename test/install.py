@@ -32,7 +32,7 @@ def image():
     data[23] = 1
     drom = bytearray(0x27ffe0)
     drom[:4] = bytes.fromhex("3254cdab")
-    drom[16:48] = b"1.0.0-blood".ljust(32, b"\0")
+    drom[16:48] = b"1.0.1-blood".ljust(32, b"\0")
     drom[48:80] = b"bj-blood-sticks3".ljust(32, b"\0")
     drom[144:176] = hashlib.sha256(ELF).digest()
     drom[180] = 16
@@ -194,6 +194,18 @@ class Installer(unittest.TestCase):
             tool.check_image(legacy, digest, for_recovery=True)
             with self.assertRaises(ValueError):
                 tool.check_image(legacy, digest)
+
+    def test_v100_recognized_only_for_its_own_backup(self):
+        old = bytearray(self.app[:-32])
+        old[48:80] = b"1.0.0-blood".ljust(32, b"\0")
+        old = bytes(old) + hashlib.sha256(old).digest()
+        digest = tool.sha(old)
+        with self.assertRaises(ValueError):
+            tool.check_image(old, digest, for_recovery=True)
+        with patch.object(tool, "V100_APP_SHA", digest):
+            tool.check_image(old, digest, for_recovery=True)
+            with self.assertRaises(ValueError):
+                tool.check_image(old, digest)
 
     def test_install_verify_restore(self):
         self.run_action()

@@ -1,4 +1,4 @@
-# Blood v1.0.0 engine results against Blackjack Trainer v0.12.24
+# Blood v1.0.1 engine results against Blackjack Trainer v0.12.24
 
 The Blood engine matched the expected results on the sampled inputs below. The comparison ran on an ARM64 Linux host. The [device validation report](Validation.md) covers the installed StickS3 firmware separately.
 
@@ -41,7 +41,7 @@ The expected-value comparisons use the supplied infinite-deck replacement model 
 
 The full package snapshot passed all 17 release-mode Blood tests. Four tests in the drill and session modules cover target availability, help, replay, history rollover, independent training and session resets, duplicate settlements, ledger checks, insurance and Hi-Lo cost exclusions.
 
-The engine tests compare state and calculations. They do not render menus. The separate controller checks used the [v1.0.0 version label](Validation.md#independent-version-comparison) for the main menu.
+The engine tests compare state and calculations. They do not render menus. The separate controller checks used the [v1.0.1 version label](Validation.md#independent-version-comparison) for the main menu.
 
 The nine regression traces matched **401 of 401** sampled 240 × 135 RGB565 frames, all fields shared by the adapters and cumulative cue counts. They cover the target list, original context, assistance, replay, policy, all 33 drill accuracy pages, twelve history pages, and session reports before and after play. A separate 12-event trace entering a recorded long-run study matched all 12 frames with the supplied simulation service active.
 

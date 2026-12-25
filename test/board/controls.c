@@ -85,6 +85,34 @@ static void split(int key,int transition,int controlled) {
     assert(!poll_keys(0,210));
     assert(poll_keys(0,240)==tap);
 }
+/* At 900 ms a split advances on the very poll that would otherwise
+ * register a tap or an 850 ms hold. Simulate both keys and both edges. */
+static void split_boundary(int key,int transition,int held) {
+    start(10);
+    S[4096]=28;
+    S[4170]=2;
+    S[15]=2;
+    S[4187]=0;
+    advance=0;
+    int redraw=0;
+    unsigned press=held ? 20:570;
+    assert(!poll_controls(key,press,&redraw));
+    assert(!poll_controls(key,press+30,&redraw));
+    if (!held) assert(!poll_controls(0,870,&redraw));
+    advance=transition;
+    redraw=0;
+    command=123;
+    assert(!poll_controls(held ? key:0,900,&redraw));
+    assert(redraw && command==DEVICE_TICK);
+    assert(transition==1 ? S[4168]==1:S[4170]==0);
+    advance=0;
+    assert(!poll_controls(0,920,&redraw));
+    assert(!poll_controls(0,950,&redraw));
+    assert(!poll_controls(key,980,&redraw));
+    assert(!poll_controls(key,1010,&redraw));
+    assert(!poll_controls(0,1060,&redraw));
+    assert(poll_controls(0,1090,&redraw)==(key==1 ? 'b':'g'));
+}
 static void holds(void) {
     start(111);
     S[4096]=41;
@@ -113,6 +141,9 @@ int main(void) {
     for (int k=1;k<=2;k++)
         for (int t=0;t<3;t++)
             for (int player=0;player<=1;player++) split(k,t,player);
+    for (int k=1;k<=2;k++)
+        for (int t=1;t<=2;t++)
+            for (int held=0;held<=1;held++) split_boundary(k,t,held);
     holds();
-    puts("PASS 12 split transitions, hold timing, chord, button commands and seed parsing");
+    puts("PASS 12 split transitions, 8 same-poll boundaries, hold timing, chord, button commands and seed parsing");
 }

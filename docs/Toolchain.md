@@ -124,6 +124,7 @@ bash build.sh
 (cd "$BLOOD_DEVICE_OUT" && sha256sum -c blood.sha256)
 python3 -B tools/check_release.py --archive "$SOURCE_ZIP"
 python3 -B tools/check_link.py
+node test/board/preview.cjs "$BUILD"
 ```
 
 The [link audit](Implementation.md) requires Node.js and the Xtensa binutils. It checks the trainer sources, the compiled object and the final device link. The preceding command compares each output with [the release record](../release.lock.json). It checks the supplied archive, the WebAssembly preview, the bank, the Xtensa executable and the app image. Use it for a rebuild of this revision. A deliberate source change can produce a new digest.

@@ -154,14 +154,17 @@ priv fn ev_evaluate(s: [i32], mut returns: [i32]) -> i32 {
     ev_analyze(s,mut returns,mut values)
 }
 
-// Basic-policy session costs use the original floating-point difference,
-// before the rounded values in the compact UI record.
+// Both session costs and EV review use the gap before display rounding.
 priv fn ev_difference(s: [i32], choice: i32) -> f64 {
     let values = [0.0f64;5]
     let returns = [0i32;6]
     let mask = ev_analyze(s,mut returns,mut values)
     let index = if choice >= 5 { choice-5 } else { choice }
     if returns[5] == 0 || index < 0 || index >= 5 || (mask & (1i32<<index)) == 0 { return -1.0 }
+    ev_gap(values,mask,index)
+}
+
+priv fn ev_gap(values: [f64], mask: i32, index: i32) -> f64 {
     let chosen = values[index.to_u64()]
     let best = chosen
     for i in 0i32..5 {

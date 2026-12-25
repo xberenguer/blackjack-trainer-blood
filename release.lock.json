@@ -28,25 +28,25 @@
     }
   },
   "private_build": {
-    "version": "1.0.0",
-    "menu": "v1.0.0",
-    "firmware": "1.0.0-blood",
+    "version": "1.0.1",
+    "menu": "v1.0.1",
+    "firmware": "1.0.1-blood",
     "target": "M5Stack StickS3",
     "type": "app-only",
     "offset": "0x10000",
     "compiler": "Blood 0.0.22 8172ba85",
     "files": {
       "blood.bin": {
-        "bytes": 3162128,
-        "sha256": "a7b70e0926c9e954ceb6916f8394d241bd4276212b19d1af0c2462f2f8954e1b"
+        "bytes": 3161232,
+        "sha256": "82337ce44819190af8e9156b2d9120883738e1f4fd6e3bab81e16cf71e224a6a"
       },
       "blood.elf": {
-        "bytes": 3197068,
-        "sha256": "ed14d101a882a43a2d91ec0f9d13512dbf13f4bdc98598f112258389f23f0619"
+        "bytes": 3196204,
+        "sha256": "b90a70674180586fbff069bcaa874c748562ab3daad3f67d0715103ed22229d1"
       },
       "trainer.wasm": {
-        "bytes": 709383,
-        "sha256": "5a8f92011c9d7c95a16c91356c6a50a06115d368bc8745d77fe2f52ed701c32c"
+        "bytes": 709311,
+        "sha256": "532493cfa1576cf65ef91760f9e61f3afd257a318812363b1dfe1cebbb82ccca"
       },
       "bank.bin": {
         "bytes": 2547997,

@@ -86,11 +86,18 @@ function display(){
  $('#guide').textContent=v===26?'Grey moves the cut. Blue accepts it. Hold Blue to choose 1, 6 or 8 decks.':v===27?'Blue deals. Hold Grey for the menu.':v===28?'Grey hits. Blue stands or deals. Hold Grey for more moves and Blue for training modes.':v===41?'Grey subtracts. Blue adds. Press both together to submit.':v===88?'Grey goes back. Blue goes forward. Hold Blue to zoom.':'Grey moves through choices. Blue selects. Hold Grey to return to play.';
  b.bj_step(state,n,-1,Math.floor(performance.now()-epoch));
 }
+function splitDraw(){return s[4096]===28&&s[4170]!==0&&s[15]>1&&s[4187]===0}
 function eventKey(c){
  const now=Math.floor(performance.now()-epoch);
- const oldMask=s[4110],oldVolume=s[4108],oldHand=s[4168],split=s[4096]===28&&s[4170]&&s[15]>1&&s[4187]===0;
+ // A release or hold on the transition still belongs to the previous hand.
+ if(c&&splitDraw()&&advance(0,now))return;
+ advance(c,now);
+}
+function advance(c,now){
+ const oldMask=s[4110],oldVolume=s[4108],oldHand=s[4168],split=splitDraw();
  const changed=b.bj_step(state,n,c,now);
- if(split&&(oldHand!==s[4168]||!s[4170]))down.forEach((start,i)=>{if(start)used[i]=true});
+ const consumed=split&&(oldHand!==s[4168]||!s[4170]);
+ if(consumed)down.forEach((start,i)=>{if(start)used[i]=true});
  if(changed<0)throw Error('Controller rejected a time or state value.');
  if(!s[4109]||!s[4108]){stopClip();queue.length=0}
  else if(oldMask!==s[4110]||oldVolume!==s[4108])stopClip();
@@ -100,9 +107,11 @@ function eventKey(c){
  }
  if(changed)display();
  pump();
+ return consumed;
 }
 function press(i){
  if(down[i])return;
+ if(splitDraw())eventKey(0);
  try{
   if(window.AudioContext){ac??=new AudioContext();ac.resume().catch(()=>{})}
  }catch{ac=undefined}

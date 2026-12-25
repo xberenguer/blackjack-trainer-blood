@@ -189,6 +189,12 @@ static int poll_keys(unsigned down,uint32_t now) {
     }
     return event;
 }
+static int poll_controls(unsigned down,uint32_t now,int *redraw) {
+    /* Advance a split before classifying a held key or its release. The
+     * previous stable press belongs to the hand that was still visible. */
+    if (keys.stable && app_split_reveal()) *redraw|=app_step(DEVICE_TICK,now);
+    return poll_keys(down,now);
+}
 static void start(uint32_t seed) {
     deterministic=seed!=0;
     prng=seed;
@@ -268,7 +274,7 @@ __attribute__((noreturn)) void device_main(void) {
         uint32_t now=device_millis();
         if (now-fed>=10) { device_feed(); fed=now; }
         audio_service(); usb_service();
-        int event=poll_keys(board_buttons(),now);
+        int event=poll_controls(board_buttons(),now,&redraw);
         if (event) { inputs++; redraw|=app_step(event,now); }
         else if (!redraw) redraw|=serial_input();
         redraw|=app_step(DEVICE_TICK,device_millis());

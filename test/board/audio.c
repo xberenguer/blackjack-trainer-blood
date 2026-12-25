@@ -8,7 +8,12 @@ static uint32_t i2s[256], dma[256], sys[256], ms;
 #define SYS(n) sys[(n)/4]
 #define REG(n) (((n)>=0x6003f000u ? dma:i2s)[((n)&1023u)/4])
 static int stuck;
-static int mock_latched(void) { return !stuck; }
+static int mock_latched(void) {
+    /* Apply the driver's write-one-to-clear before it polls GDMA again. */
+    dma[0x68/4]&=~dma[0x74/4];
+    dma[0x74/4]=0;
+    return !stuck;
+}
 static void wait_us(uint32_t t) { ms+=t/1000; }
 static uint32_t device_millis(void) { return ms; }
 static void device_puts(const char *s) { (void)s; }
@@ -101,11 +106,53 @@ static void drain(void) {
     }
     assert(playing==-1 && !buffered && !remaining);
 }
+/* A lost transfer discards the submitted pages. Only the source samples
+ * after them can be resumed, and the newly started ring must be silent. */
+static void recover(int cue,unsigned fault) {
+    unsigned prior=starts, errors=underruns, done=samples;
+    device_audio(cue,0);
+    audio_dispatch();
+    assert(playing==cue && remaining==lengths[cue]);
+    for (unsigned k=0;k<DRAW_LEAD && !buffered;k++) pump();
+    assert(buffered==FRAMES && remaining==lengths[cue]-FRAMES);
+    const uint8_t *cursor=pcm;
+    if (fault) DMA(0x68)=fault;
+    else ms+=451;
+    audio_service();
+    assert(active && starts==prior+1 && underruns==errors+1);
+    assert(!amp_on && pm[0x11]==4 && submitted==DRAW_LEAD && !buffered);
+    assert(device_audio_busy() && playing==cue && remaining==lengths[cue]-FRAMES);
+    assert(pcm==cursor && samples==done+FRAMES);
+    check_ring();
+    for (unsigned i=0;i<submitted;i++) {
+        assert(!page_end[i] && !page_samples[i]);
+        for (unsigned j=0;j<FRAMES;j++) assert(!stereo[i][j]);
+    }
+}
+static void recovery(void) {
+    unsigned before=samples, finished=completed;
+    /* A single nonzero value marks the first unread frame. */
+    uint8_t *bank=device_bank+CLIP_BASE;
+    uint8_t *next=bank+read32(bank+8+4*5)+8+2*FRAMES;
+    next[0]=0xff; next[1]=0x7f;
+    recover(5,BIT(2));
+    assert(pcm==next);
+    for (unsigned i=0;i<DRAW_LEAD-LEAD+1;i++) pump();
+    assert(buffered==FRAMES && submitted==LEAD);
+    assert(stereo[(page+submitted-1)%PAGES][0]);
+    drain();
+    assert(amp_on && samples==before+lengths[5] && completed==finished+1);
+    recover(6,0);
+    audio_interrupt();
+    assert(!device_audio_busy() && playing==-1 && interrupted==3);
+    for (unsigned k=0;k<16;k++) pump();
+    assert(amp_on && !buffered);
+}
 /* Simulate asynchronous page returns, including bursts during redrawing.
  * The firmware must never modify a page still in the transfer queue. */
 static void stress(void) {
     uint32_t state=31;
-    unsigned initial=starts;
+    unsigned initial=starts, errors=underruns;
     for (unsigned i=0;i<3000;i++) {
         state=state*1664525u+1013904223u;
         if ((state&15)==0) device_audio((state>>4)%14,0);
@@ -120,7 +167,7 @@ static void stress(void) {
         audio_service();
         check_ring();
         for (unsigned k=n;k<keep;k++) assert(page_samples[(old+k)%PAGES]==before[k]);
-        assert(test_mute && !amp_on && !underruns && active && starts==initial);
+        assert(test_mute && !amp_on && underruns==errors && active && starts==initial);
     }
     assert(packets>9000);
 }
@@ -200,6 +247,7 @@ int main(void) {
         drain();
     }
     assert(!underruns && completed==32);
+    recovery();
     /* A single numeric sentinel checks stereo packing in memory. Nothing
      * is written to a host audio device or exported to an audio file. */
     device_bank[CLIP_BASE+72]=0xff;
@@ -212,14 +260,14 @@ int main(void) {
     audio_test_mute();
     assert(wanted && test_mute && !amp_on && pm[0x11]==4);
     check_ring();
-    unsigned played=samples;
+    unsigned played=samples, errors=underruns;
     for (int seed=0;seed<3;seed++) {
         audio_reset();
         device_audio_policy(1,20,7);
         device_audio(0,0);
         audio_dispatch();
         drain();
-        assert(test_mute && !amp_on && pm[0x11]==4 && !underruns);
+        assert(test_mute && !amp_on && pm[0x11]==4 && underruns==errors);
     }
     assert(samples==played+3);
     pm[0x11]|=8;
@@ -230,10 +278,15 @@ int main(void) {
     device_audio(1,1);
     device_audio_policy(0,20,7);
     assert(head==tail && !amp_on && pm[0x11]==4);
+    device_audio_policy(1,20,7);
+    recover(5,BIT(3));
+    for (unsigned k=0;k<16;k++) pump();
+    assert(test_mute && !amp_on && buffered && remaining);
     /* Failed transfer restart must silence output and finish in bounded time. */
     stuck=1;
     ms+=500;
     audio_service();
-    assert(!active && underruns==1 && !amp_on);
+    assert(!active && underruns==errors+2 && !amp_on);
+    assert(!device_audio_busy() && playing==-1 && (DMA(0x80)&BIT(20)));
     puts("PASS I2S clock, continuous DMA, queue, test mute, interruption and fault recovery");
 }
