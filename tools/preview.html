@@ -29,6 +29,7 @@ const bytes=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0));
 const moduleBytes=bytes('@@WASM@@'),assets=bytes('@@BANK@@');
 const b=new WebAssembly.Instance(new WebAssembly.Module(moduleBytes)).exports;
 b.__wasm_call_ctors?.();
+const words=135168,work=b.blood_alloc(words*4,16);
 const n=21504,state=b.blood_alloc(n*4,16),frame=b.blood_alloc(64800,16),bank=b.blood_alloc(assets.length,16);
 new Uint8Array(b.memory.buffer,bank,assets.length).set(assets);
 const s=new Int32Array(b.memory.buffer,state,n),pixels=new Uint16Array(b.memory.buffer,frame,32400);
@@ -95,7 +96,8 @@ function eventKey(c){
 }
 function advance(c,now){
  const oldMask=s[4110],oldVolume=s[4108],oldHand=s[4168],split=splitDraw();
- const changed=b.bj_step(state,n,c,now);
+ let changed=b.bj_step(state,n,c,now);
+ if(!c&&s[20498]===1)changed|=b.bj_study(state,n,work,words,64);
  const consumed=split&&(oldHand!==s[4168]||!s[4170]);
  if(consumed)down.forEach((start,i)=>{if(start)used[i]=true});
  if(changed<0)throw Error('Controller rejected a time or state value.');

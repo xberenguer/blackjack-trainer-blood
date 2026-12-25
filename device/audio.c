@@ -3,7 +3,7 @@
 #include "hw.h"
 #define I2S(off) REG(0x6000f000u+(off))
 #define DMA(off) REG(0x6003f000u+(off))
-enum { PAGES=16, LEAD=8, DRAW_LEAD=11, FRAMES=256, PAGE_SIZE=FRAMES*4,
+enum { PAGES=16, LEAD=8, FRAMES=256, PAGE_SIZE=FRAMES*4,
        CLIP_BASE=402392+1130120, CLIP_BYTES=841872 };
 struct desc {
     volatile uint32_t flags;
@@ -15,7 +15,7 @@ static struct desc ring[PAGES] __attribute__((aligned(16)));
 static uint32_t stereo[PAGES][FRAMES] __attribute__((aligned(16)));
 static int codec,amp_output,amp_on,active,last_cue=-1;
 static uint8_t amp_mode,amp_drive,amp_function,amp_level;
-static int wanted,master,mask,level,playing=-1;
+static int wanted,master,mask,level,playing=-1,end_pending;
 static uint32_t checked,amp_errors,muted_until,ready_at;
 static uint32_t buffered,completed,dropped,interrupted;
 static uint16_t page_samples[PAGES];
@@ -107,17 +107,19 @@ static void own(unsigned page_id) {
     __asm__ volatile ("memw" ::: "memory");
     ring[page_id].flags=BIT(31)|BIT(30)|(PAGE_SIZE<<12)|PAGE_SIZE;
 }
-/* Eight 256-frame pages are normally in flight (~93 ms). A draw can
- * block the poll loop for 80+ ms, so queue three extra pages just before
- * rendering. Return to eight naturally as the display transfer drains
- * them. Only CPU-owned slots are ever modified. */
-static void submit(unsigned target) {
-    while (submitted<target) {
+/* Keep eight 256-frame pages in flight (~93 ms) even during long draws.
+ * Only CPU-owned slots are ever modified. */
+static void submit(void) {
+    while (submitted<LEAD) {
         unsigned i=(page+submitted)%PAGES;
         if (ring[i].flags&BIT(31)) break;
         unsigned n=remaining<FRAMES ? remaining:FRAMES;
         page_samples[i]=n;
         page_end[i]=n && n==remaining;
+        /* The original discovers EOF on the first sample past the clip.
+         * A full final page defers that check until the next free page.
+         * Partial pages already contain the first silent sample. */
+        end_pending=page_end[i] && n==FRAMES;
         buffered+=n;
         for (unsigned k=0;k<FRAMES;k++) {
             uint32_t data=k<n ? sample():0;
@@ -145,7 +147,7 @@ static int restart(void) {
         ring[i].buffer=stereo[i];
         ring[i].next=&ring[(i+1)%PAGES];
     }
-    submit(DRAW_LEAD);
+    submit();
     const uint32_t mode=BIT(19)|BIT(15)|BIT(13)|BIT(12)|BIT(9)|BIT(6);
     I2S(0x24)=mode|3;
     I2S(0x24)=mode;
@@ -225,7 +227,7 @@ void audio_init(void) {
 }
 static void cancel(void) {
     playing=-1;
-    remaining=0;
+    remaining=end_pending=0;
     if (active && buffered && !restart()) (void)amplifier(0);
     buffered=0;
 }
@@ -263,6 +265,7 @@ void device_audio_policy(int enabled, int percent, int categories) {
     }
     wanted=audible;
 }
+int device_audio_feeding(void) { return remaining || end_pending; }
 int device_audio_busy(void) { return remaining || buffered; }
 void audio_interrupt(void) {
     /* Only Win and Blackjack yield to button edges and USB keys. */
@@ -285,10 +288,10 @@ void device_audio(int cue,int audition) {
     queue[tail]=(struct entry){cue,!!audition};
     tail=next;
 }
-/* Run only after the entire pending frame has been displayed. A clip
- * remains busy until its final page has been returned by the DMA engine. */
+/* Dispatch only after presentation and the end-of-clip probe. The
+ * diagnostic busy flag separately tracks buffered samples until playback. */
 void audio_dispatch(void) {
-    if (head==tail || !wanted || !active || !packets || remaining) return;
+    if (head==tail || !wanted || !active || !packets || remaining || end_pending) return;
     if (!test_mute && (!amp_on || (int32_t)(device_millis()-ready_at)<0)) return;
     while (head!=tail) {
         struct entry e=queue[head];
@@ -299,7 +302,29 @@ void audio_dispatch(void) {
         break;
     }
 }
-static void feed_dma(unsigned target) {
+static void replenish(uint32_t now) {
+    while (submitted && !(ring[page].flags&BIT(31))) {
+        buffered-=page_samples[page];
+        completed+=page_end[page];
+        page=(page+1)%PAGES;
+        --submitted;
+        ++packets;
+        progress=now;
+    }
+    submit();
+}
+/* Called at image and text boundaries by the Xtensa renderer. No I2C,
+ * restarts, new cues or game callbacks here. Fault handling and amplifier
+ * policy belong to audio_service in the main loop and display transfer. */
+void audio_refill(void) {
+    if (!active || (DMA(0x68)&(BIT(2)|BIT(3)))) return;
+    uint32_t now=device_millis();
+    if (now-progress>450) return;
+    if (now-last_service>max_gap) max_gap=now-last_service;
+    last_service=now;
+    replenish(now);
+}
+void audio_service(void) {
     if (!active) return;
     uint32_t now=device_millis();
     if (now-last_service>max_gap) max_gap=now-last_service;
@@ -312,23 +337,15 @@ static void feed_dma(unsigned target) {
         /* Keep the unread portion when replacing the failed DMA
          * transfer. Prime the restart with silence without advancing pcm. */
         uint32_t unread=remaining;
-        remaining=buffered=0;
+        remaining=buffered=end_pending=0;
         (void)amplifier(0);
         if (!packets || !restart()) { active=0; DMA(0x80)|=BIT(20); }
         else remaining=unread;
         if (!remaining) playing=-1;
         return;
     }
-    while (submitted && !(ring[page].flags&BIT(31))) {
-        buffered-=page_samples[page];
-        completed+=page_end[page];
-        page=(page+1)%PAGES;
-        --submitted;
-        ++packets;
-        progress=now;
-    }
+    replenish(now);
     if (!device_audio_busy()) playing=-1;
-    submit(target);
     if (!wanted) muted_until=now+100;
     int enable=!test_mute && wanted && packets && (int32_t)(now-muted_until)>=0;
     if (now-checked>=1000) {
@@ -338,8 +355,6 @@ static void feed_dma(unsigned target) {
         (void)amplifier(1);
     }
 }
-void audio_before_render(void) { feed_dma(DRAW_LEAD); }
-void audio_service(void) { feed_dma(LEAD); }
 void audio_status(void) {
     device_puts(" test_mute="); device_puts(test_mute?"true":"false");
     device_puts(" audio_starts="); device_int(starts);

@@ -5,6 +5,6 @@ Package {
     src: "src"
     caps: []
     ffi: Ffi {
-        symbols: ["bj_boot", "bj_step", "bj_draw", "bj_colors", "bj_focus"]
+        symbols: ["bj_boot", "bj_step", "bj_draw", "bj_colors", "bj_focus", "bj_study"]
     }
 }

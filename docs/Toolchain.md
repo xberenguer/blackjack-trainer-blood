@@ -95,11 +95,15 @@ blood --db "$BUILD/db" test --release
 python3 -B test/board/run.py
 ```
 
+For v1.0.2, expect 17 passing Blood tests and two board harness PASS lines. The harness checks the eight-page audio queue during a simulated 104 ms draw, 56 clip boundaries, all 256 backlight input levels, button timing and study scheduling with and without external memory.
+
 For an optional second board run with memory and undefined-behavior checks, use `python3 -B test/board/run.py --sanitize` with a compiler that provides both sanitizers. The [synthetic installer suite](../test/install.py) needs the esptool environment prepared above.
 
 ```bash
 "$BLOOD_ESP_TOOLS/env/bin/python" -B test/install.py -v
 ```
+
+The v1.0.2 installer suite runs 14 tests using an in-memory model. See [installation and recovery](Install.md) for the separate board procedure.
 
 ## Prepare the private bank and build offline
 
@@ -127,7 +131,13 @@ python3 -B tools/check_link.py
 node test/board/preview.cjs "$BUILD"
 ```
 
-The [link audit](Implementation.md) requires Node.js and the Xtensa binutils. It checks the trainer sources, the compiled object and the final device link. The preceding command compares each output with [the release record](../release.lock.json). It checks the supplied archive, the WebAssembly preview, the bank, the Xtensa executable and the app image. Use it for a rebuild of this revision. A deliberate source change can produce a new digest.
+[check_release.py](../tools/check_release.py) compares the supplied archive, WebAssembly module, asset bank, Xtensa executable and application image with [the release record](../release.lock.json). The pinned v1.0.2 image is 3,172,944 bytes with the descriptor `1.0.2-blood`. A deliberate source change can produce a new digest.
+
+The [link audit](../tools/check_link.py) requires Node.js and the Xtensa binutils. It checks the source files, compiled object, linked code and image sections. Expect six Blood exports for this release, including `bj_study`. The board link includes `psram.o` for the study workspace. Two board-only calls to `audio_refill` replenish the audio queue while images and text are drawn. Keep the full build directory through verification, including the intermediate code, object, linker map and symbol listing.
+
+### Study memory
+
+A custom Expected results study uses a workspace of 135,168 32-bit words (528 KiB). The browser uses WebAssembly memory. On the StickS3, the board provides a buffer in external RAM (PSRAM). If that buffer is unavailable, the board can run the smaller fallback scheduler. A successful build or a passing fallback test cannot confirm PSRAM operation on a particular board. The full path reports `psram=1` and `study_full=1` during a custom run.
 
 ## Why two LLVM versions are required
 

@@ -32,7 +32,7 @@ def image():
     data[23] = 1
     drom = bytearray(0x27ffe0)
     drom[:4] = bytes.fromhex("3254cdab")
-    drom[16:48] = b"1.0.1-blood".ljust(32, b"\0")
+    drom[16:48] = b"1.0.2-blood".ljust(32, b"\0")
     drom[48:80] = b"bj-blood-sticks3".ljust(32, b"\0")
     drom[144:176] = hashlib.sha256(ELF).digest()
     drom[180] = 16
@@ -165,7 +165,7 @@ class Installer(unittest.TestCase):
                     device_bank=0x3c000120, device_bank_end=0x3c000120 + len(BANK),
                     device_pixels=0x3fc90100, snapshot=0x3fca0100, device_state=0x3fcb0100)
         syms.update({"__bss_start": 0x3fc90100, "__bss_end": 0x3fcd0000, "__stack_top": 0x3fce0000})
-        syms.update({"bj_" + name: 0x42280024 for name in ("boot", "step", "draw", "focus", "colors")})
+        syms.update({"bj_" + name: 0x42280024 for name in ("boot", "step", "draw", "focus", "colors", "study")})
         (self.out / "blood.sym").write_text("".join(f"{v:x} T {k}\n" for k, v in syms.items()))
         (self.out / "blood.bin").write_bytes(self.app)
         (self.out / "blood.elf").write_bytes(ELF)
@@ -194,6 +194,18 @@ class Installer(unittest.TestCase):
             tool.check_image(legacy, digest, for_recovery=True)
             with self.assertRaises(ValueError):
                 tool.check_image(legacy, digest)
+
+    def test_v101_recognized_only_for_its_own_backup(self):
+        old = bytearray(self.app[:-32])
+        old[48:80] = b"1.0.1-blood".ljust(32, b"\0")
+        old = bytes(old) + hashlib.sha256(old).digest()
+        digest = tool.sha(old)
+        with self.assertRaises(ValueError):
+            tool.check_image(old, digest, for_recovery=True)
+        with patch.object(tool, "V101_APP_SHA", digest):
+            tool.check_image(old, digest, for_recovery=True)
+            with self.assertRaises(ValueError):
+                tool.check_image(old, digest)
 
     def test_v100_recognized_only_for_its_own_backup(self):
         old = bytearray(self.app[:-32])

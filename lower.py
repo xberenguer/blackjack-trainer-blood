@@ -52,6 +52,26 @@ def single_thread(data):
     return data
 
 
+def draw_refills(data, seen):
+    """Cooperative board-only DMA service. Do not change the WASM renderer."""
+    if "@audio_refill" in data:
+        raise ValueError("Unexpected existing audio_refill reference")
+    changed = False
+    for name in ("gfx_image", "gfx_label_box"):
+        # Blood 0.0.22 emits ordinary nounwind helpers with one entry block.
+        pattern = (r'(?m)^define hidden fastcc i8 @blood\$trainer_trainer\.' + name +
+                   r'\$[0-9a-f]{32}\([^\n]+\) align 64 #0 \{\nentry_alloca:\n')
+        data, count = re.subn(pattern, r"\g<0>  call void @audio_refill()\n", data)
+        if count:
+            if count != 1 or name in seen or "attributes #0 = { nounwind " not in data:
+                raise ValueError(f"Unexpected Xtensa draw helper: {name}")
+            seen.add(name)
+            changed = True
+    if changed:
+        data += "\ndeclare void @audio_refill() nounwind\n"
+    return data
+
+
 def lower(folder, out, display=True):
     inputs = sorted(folder.glob("*-shard_[0-9]*.ll"))
     if not inputs:
@@ -59,6 +79,7 @@ def lower(folder, out, display=True):
     ctx = api("ContextCreate", ptr)()
     module, msg = None, strp()
     exported = set()
+    refills = set()
     for path in inputs:
         data = path.read_text()
         if 'target triple = "wasm32-unknown-unknown"' not in data:
@@ -82,7 +103,7 @@ def lower(folder, out, display=True):
         if "wasm" in data or '"target-cpu"="esp32s3"' not in data:
             raise ValueError("Unsupported target-specific IR")
         if display:
-            data = single_thread(data)
+            data = draw_refills(single_thread(data), refills)
             # Xtensa windowed calls use a7 for argument six. A non-leaf frame
             # pointer in this backend overwrites it before renderer entry.
             data = data.replace('"frame-pointer"="non-leaf"', '"frame-pointer"="none"')
@@ -99,6 +120,8 @@ def lower(folder, out, display=True):
             module = chunk
         elif api("LinkModules2", num, ptr, ptr)(module, chunk):
             raise ValueError("IR link error")
+    if display and refills != {"gfx_image", "gfx_label_box"}:
+        raise ValueError("Missing Xtensa renderer DMA checkpoint")
     if not exported:
         raise ValueError("No reachable exports")
     options = api("CreatePassBuilderOptions", ptr)()
@@ -138,11 +161,12 @@ def lower(folder, out, display=True):
     )
     print(listing, end="")
     defined = set(re.findall(r"(?m)^\w+ T (\w+)$", listing))
-    expected = {"bj_draw","bj_step","bj_colors","bj_boot","bj_focus"}
+    expected = {"bj_draw","bj_step","bj_colors","bj_boot","bj_focus","bj_study"}
     external = set(re.findall(r"(?m)^\s+U (\S+)$", listing))
     if (
         defined != exported
         or exported != expected
+        or display != ("audio_refill" in external)
         or external
         - {
             "__blood_trap_integer_overflow_id",
@@ -150,11 +174,11 @@ def lower(folder, out, display=True):
             "__blood_trap_bounds_check_id",
             "__blood_trap_division_by_zero_id",
             "__blood_trap_shift_out_of_bounds_id",
-            "memcpy", "memset", "memmove",
+            "memcpy", "memset", "memmove", "audio_refill",
             "__adddf3","__divdf3","__fixdfsi","__gedf2","__gtdf2","__ledf2",
             "__ltdf2","__muldf3","__subdf3","__unorddf2","__floatsidf","__eqdf2",
             "__floatunsidf","__fixunsdfsi","__nedf2","__divdi3","__moddi3",
-            "__udivdi3","__umoddi3","__muldi3","__floatdidf","__fixdfdi",
+            "__udivdi3","__umoddi3","__muldi3","__floatdidf","__floatundidf","__fixdfdi",
             "__blood_export_enter",
             "__blood_export_leave",
         }

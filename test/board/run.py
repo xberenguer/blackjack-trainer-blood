@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
 
 
 HERE = Path(__file__).resolve().parent
@@ -25,7 +26,9 @@ def prepare(tmp):
     platform = section(PORT / "device/platform.c", "struct keys {",
                        "__attribute__((noreturn)) void device_main(")
     bindings = section(PORT / "app.c", "#define S device_state", "void app_presented(")
-    (tmp / "controls.inc").write_text(platform + bindings)
+    brightness = section(PORT / "device/board.c", "void device_brightness(",
+                         "void device_flip(")
+    (tmp / "controls.inc").write_text(platform + brightness + bindings)
 
     # Compile the actual driver. Keep all target file modifications confined
     # to this temporary translation unit, and reject unexpected source drift.
@@ -45,6 +48,33 @@ def prepare(tmp):
     (tmp / "audio.inc").write_text(audio)
 
 
+PSRAM_CASES = (
+    "standard", "160", "offset", "wrong-package", "wrong-size", "high-cap",
+    "ecc", "ddr", "pre-used", "no-room", "unsupported-clock", "bad-vendor",
+    "bad-density", "bad-mr", "map-fail", "alias-mmu", "alias-ram", "stuck", "flip",
+)
+
+
+def prepare_psram(tmp):
+    # Use a synthetic address space and ordinary C callbacks for ROM functions.
+    source = (PORT / "device/psram.c").read_text()
+    rom = {
+        "08b8": "cmd", "0894": "pins", "093c": "swap", "18b4": "suspend",
+        "19b0": "map", "18c0": "resume", "1734": "stop_autoload",
+        "16c8": "writeback", "1740": "autoload", "16b0": "invalidate",
+    }
+    changes = [
+        ('#include "hw.h"', '', 1),
+        ('__asm__ volatile("memw; isync" ::: "memory");', '', 2),
+    ]
+    changes.extend((f"0x4000{a}u", f"(&mock_{name})", 1) for a, name in rom.items())
+    for before, after, count in changes:
+        if source.count(before) != count:
+            raise ValueError(f"Review external memory adapter for {before}")
+        source = source.replace(before, after)
+    (tmp / "psram.inc").write_text(source)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sanitize", action="store_true", help="enable ASan and UBSan")
@@ -57,10 +87,21 @@ def main():
     with tempfile.TemporaryDirectory(prefix="board-test-") as folder:
         tmp = Path(folder)
         prepare(tmp)
-        for name in ("audio", "controls"):
+        tests = ["audio", "controls"]
+        if sys.platform == "linux":
+            prepare_psram(tmp)
+            tests.append("psram")
+        else:
+            print("SKIP simulated PSRAM registers require Linux")
+        for name in tests:
             subprocess.run([*cc, "-I", folder, str(HERE / (name + ".c")), "-o", name],
                            cwd=tmp, check=True)
-            subprocess.run([str(tmp / name)], cwd=tmp, check=True, timeout=15)
+            if name == "psram":
+                for case in PSRAM_CASES:
+                    subprocess.run([str(tmp / name), case], cwd=tmp, check=True, timeout=15)
+                print(f"PASS {len(PSRAM_CASES)} simulated PSRAM cases")
+            else:
+                subprocess.run([str(tmp / name)], cwd=tmp, check=True, timeout=15)
 
 
 if __name__ == "__main__":

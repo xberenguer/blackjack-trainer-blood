@@ -184,13 +184,24 @@ priv fn draw_table(mut f:[u16],a:[u8],s:[i32]) {
     } else {table_button(mut f,a,111,b"DEAL",true)}
 }
 
+// Format the actual binary64 count, including the rounded deck fraction.
+// Scale its significand as an integer so a second float rounding cannot
+// turn a value just below a half-tenth into a tie (e.g. -19 with 80 left).
 priv fn tenths(mut msg:[u8],rc:i32,left:i32) {
-            add(mut msg,ch(rc<0,b"-",b"+"))
-            let x=imax(rc,-rc)*520
-            let tenths=x/left
-            let rem=x%left*2
-            if rem>left || (rem==left && tenths%2==1) {tenths+=1}
-            num(mut msg,tenths/10)
-            add(mut msg,b".")
-            digit(mut msg,tenths%10)
+    add(mut msg,ch(rc<0,b"-",b"+"))
+    let rounded=0i32
+    if rc!=0 {
+        let count=imax(rc,-rc).to_f64()/(left.to_f64()/52.0)
+        let bits=count.to_bits()
+        let scaled=((bits&0x000fffffffffffffu64) | 0x0010000000000000u64)*10
+        // 1023 exponent bias + 52 fraction bits. Valid shifts are 39..55.
+        let shift=1075u64-(bits>>52)
+        let whole=scaled>>shift
+        let fraction=scaled-(whole<<shift)
+        let half=1u64<<(shift-1)
+        rounded=whole.to_i32()+yes(fraction>half || (fraction==half && (whole&1)!=0))
+    }
+    num(mut msg,rounded/10)
+    add(mut msg,b".")
+    digit(mut msg,rounded%10)
 }

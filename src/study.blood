@@ -82,6 +82,7 @@ priv fn st_visible(s:[i32],i:i32)->bool {
     let active=s[ST_PROGRESS]==1
     if m==SM_COMPARE && i==6 {return active}
     if m==SM_RUN && i<=2 {
+        if s[ST_FULL]!=0 {return active && (i!=2 || s[ST_SHOWN]>s[ST_SAMPLE])}
         let pending=s[ST_TO]==s[ST_COUNT]-1 && (s[ST_STOP]==0 || s[ST_STOP]==3) &&
             s[ST_DONE]>0 && (s[ST_DONE]>s[ST_SAMPLE] || s[ST_VALID]>0)
         return active && (i!=2 || pending)
@@ -128,6 +129,9 @@ priv fn st_graph(mut s:[i32]) {
 }
 priv fn st_choose(mut s:[i32],idx:i32) {
     if s[ST_PROGRESS]==1 && s[STAGE]!=SM_REPLACERUN {
+        // Confirming a replacement returns to the chosen comparison row.
+        s[ST_GRAPH]=SM_COMPARE
+        s[ST_FOCUS]=if s[STAGE]==SM_COMPARE {s[SELECTED]} else {4i32}
         s[ST_NEXT]=idx
         st_menu(mut s,SM_REPLACERUN)
         return

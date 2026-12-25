@@ -33,7 +33,7 @@ void board_status(void);
 void usb_service(void);
 void audio_init(void);
 void audio_test_mute(void);
-void audio_before_render(void);
+void audio_refill(void);
 void audio_status(void);
 void audio_service(void);
 void audio_interrupt(void);

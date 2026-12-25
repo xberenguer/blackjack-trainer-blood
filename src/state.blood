@@ -195,8 +195,8 @@ priv const HOLD_G: i32 = 109
 priv const CHORD: i32 = 120
 priv const GOLD: u16 = 0xffe0
 priv const WHITE: u16 = 0xffff
-priv const MUTED: u16 = 0xacd8
-priv const BG: u16 = 0x0023
+priv const MUTED: u16 = 0xc4d5
+priv const BG: u16 = 0x1820
 
 priv const RECOVERED:u64 = 4186
 priv const FACE_SEAT:u64 = 4187

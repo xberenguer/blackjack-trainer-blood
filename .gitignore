@@ -72,3 +72,5 @@ test/split.py
 test/studies.py
 test/views.json
 test/palettes.py
+test/study_schedule.py
+test/replay_study.py

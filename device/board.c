@@ -187,7 +187,10 @@ void device_brightness(uint8_t level) {
     if (initialized && brightness==level) return;
     brightness=level;
     if (!initialized) return;
-    LEDC(8)=(((uint32_t)level*1024u+127u)/255u)<<4;
+    /* The UI level first becomes an integer percent, then a 10-bit duty. */
+    unsigned percent=(unsigned)level*100u/255u;
+    if (!percent) percent=1;
+    LEDC(8)=(1024u*percent/100u)<<4;
     LEDC(0xc)=BIT(31)|BIT(30)|BIT(20)|BIT(10);
     LEDC(0)=BIT(4)|BIT(2);
 }

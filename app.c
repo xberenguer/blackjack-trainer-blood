@@ -33,6 +33,14 @@ int app_step(int event,uint32_t ms) {
     int split=app_split_reveal();
     int dirty=bj_step(STATE,event,(int32_t)(ms-epoch));
     if(dirty<0) { failed=2; return 0; }
+    /* Advance one cooperative Blood work slice while the sound source is idle. */
+    if (event==DEVICE_TICK && S[20498]==1 && !device_audio_feeding()) {
+        int32_t *work=study_memory();
+        int32_t fallback=0;
+        int result=bj_study(STATE,work ? work:&fallback,work ? 135168:1,64);
+        if (result<0) { failed=4; return 0; }
+        dirty|=result;
+    }
     if (split && (reveal!=S[4168] || !S[4170])) device_consume_release_tails();
     if (dirty) synchronize();
     for (int i=0;i<S[4181] && i<16;i++) {
@@ -57,5 +65,7 @@ void app_status(void) {
     FIELD("volume",S[4108]); FIELD("sound",S[4109]); FIELD("mask",S[4110]);
     FIELD("brightness",S[4111]); FIELD("flip",S[4112]); FIELD("fast",S[4113]);
     FIELD("correct",S[4126]); FIELD("errors",S[4127]); FIELD("assisted",S[4128]);
+    FIELD("psram",study_memory()!=NULL); FIELD("study_full",S[20519]);
+    FIELD("study_progress",S[20498]); FIELD("study_done",S[20499]); FIELD("published",S[20517]);
     FIELD("graded",S[4125]); FIELD("cues",cues); FIELD("hands",S[15]);
 }

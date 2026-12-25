@@ -1,6 +1,6 @@
-# Blood v1.0.1 validation against Blackjack Trainer v0.12.24
+# Blood v1.0.2 validation against Blackjack Trainer v0.12.24
 
-The installed **Blood v1.0.1** build passed 430 of 430 sampled screen and state checks on one M5Stack StickS3. A second full read after testing matched the verified 8 MiB flash image. The board then started a fresh session on red at 20% volume.
+Blood v1.0.2 matched **35,465 controller checkpoints** and **142,793 engine snapshots** in the host tests. The red build passed a complete flash readback on one M5Stack StickS3. Its post-restart checks remain pending. The [hardware results](#physical-sticks3) describe how these checks were made.
 
 The reference was xberenguer’s StickS3 edition, revision `60b75ea58fa9351d547349acd54545d49a634e3b`. A separate native process ran the Rust controller for comparisons. The reference harness, comparison scripts, board automation and raw captures are private. This report summarizes the evidence and identifies the tests included in the public source. See [coverage and differences](Coverage.md) for the limits of the comparisons.
 
@@ -13,11 +13,22 @@ The reference was xberenguer’s StickS3 edition, revision `60b75ea58fa9351d5473
 
 ## Independent version comparison
 
-The main menu in [lists.blood](../src/lists.blood) shows `v1.0.1`. The [ESP application descriptor](../device/boot.S) reads `1.0.1-blood`. The supplied release stays pinned at `v0.12.24`. The [implementation audit](Implementation.md) follows the Blood functions from source to the linked firmware.
+The main menu in [lists.blood](../src/lists.blood) shows `v1.0.2`. The [ESP application descriptor](../device/boot.S) reads `1.0.2-blood`. The supplied release stays pinned at `v0.12.24`. The [implementation audit](Implementation.md) follows the Blood functions from source to the linked firmware.
 
-For ordinary frame comparisons the private harness changed one expression in a temporary copy of the reference renderer so the expected main menu displayed `v1.0.1`. The harness checked the source digest and required a single occurrence of the original expression. All 32,400 pixels remained in the comparison. The original archive and extracted source stayed intact.
+The private harness checks the source digests and builds a temporary reference with the port’s version text and the six shared menu colors below. Each RGB triplet swaps its red and blue values before conversion to the Stick’s RGB565 format. Anti-aliased text and fading list rows are drawn again with these colors. The tests compare all 32,400 pixels, including blended edges. The supplied archive and its extracted contents remain unchanged.
 
-A separate check reran all 303 menu routes against the **unmodified** renderer. All 4,823 shared states matched. Of those frames, 3,398 were identical and 1,425 displayed the two different release labels. The test verified the digest of each version’s 41 × 7 pixel text rectangle and compared every remaining byte. The opening menu had 192 changed pixels, all within x = 191–231 and y = 6–12. These routes are also in the table below.
+| Menu color | Original RGB | Blood RGB |
+| --- | --- | --- |
+| Background | 7, 5, 30 | 30, 5, 7 |
+| Row | 24, 19, 59 | 59, 19, 24 |
+| Selected row | 44, 38, 83 | 83, 38, 44 |
+| Divider | 61, 49, 98 | 98, 49, 61 |
+| Muted text | 168, 155, 193 | 193, 155, 168 |
+| Footer | 11, 8, 36 | 36, 8, 11 |
+
+A second reference build keeps the new palette but displays the original `v0.12.24` label. Across 303 menu routes, all 4,823 shared states matched. Of those frames, 3,398 were identical and 1,425 displayed the two different release labels. The test checked each label’s 41 × 7 pixel rectangle against a separate digest and compared every other byte. The opening menu had 200 changed pixels, all within x = 191–231 and y = 6–12. These routes overlap the table below.
+
+A further test used the **untouched stock renderer** and a separate navy comparison build. It compared six versions across all 303 routes, including both Blood builds and native reference renders with each palette and version label. For each version of the menu colors, both Blood and native output matched at all 4,823 events, including shared state and cues. Holding the label fixed across the two palettes, 27,635,620 pixels stayed the same, 114,258,162 changed by direct color substitution and 14,371,418 changed through blending. The blend checks include faded rows and translucent card edges. All 156,265,200 pixels were accounted for.
 
 ## Controller comparison
 
@@ -42,9 +53,19 @@ A separate 146-event bankroll trace matched every checkpoint. Starting with $1,0
 
 Two additional host runs on this release covered longer games. The twelve 100-round solo traces matched 8,287 of 8,287 checkpoints. Twelve 40-round traces with all seven seats matched 8,105 of 8,105. These counts are separate from the table.
 
-The controller tests reached 88 of the 94 named views. Six remained unobserved in these runs. They were BasicReference, DualBoot, HelpMenu, Leave, Session and Summary. The [reference menu definitions](https://github.com/xberenguer/blackjack-trainer/blob/v0.12.24/src/menu_ui.rs) list the full strategy chart, direct help topics and the current Session menu. BasicReference has older chart handlers, and HelpMenu has a legacy selection. Session, Leave and Summary belong to an older session flow. Dual boot requires a separate build option. This source review does not count as a screen match.
+An additional stress test ran every combination of the four training modes and seven table sizes for 150 rounds each. All 50,192 sampled events matched across 4,200 rounds. A prior run found a difference of one tenth in the displayed true count during another player’s turn. With a running count of −19 and 80 cards left, the original showed −12.3 and the port showed −12.4. The display now uses the same floating-point deck fraction as the reference. All 133,536 signed test cases matched across counts from −160 through +160 and 1 through 416 remaining cards. This change affects the one-decimal display only.
 
-A separate study test checked 981 graph and detail frames after stopping, updating and resuming a 128-session simulation. Groups were matched by completed sessions. The current progress during computation can differ because the port recalculates parts of the graph to conserve memory.
+The controller tests reached **88 of 94** view names. A review of the supplied [menu definitions](https://github.com/xberenguer/blackjack-trainer/blob/v0.12.24/src/menu_ui.rs) and [StickS3 configuration](https://github.com/xberenguer/blackjack-trainer/blob/v0.12.24/firmware/Cargo.toml) found no normal button path to the six remaining views from a fresh stock game. This is source evidence only.
+
+| Unobserved view | How the stock StickS3 behaves |
+| --- | --- |
+| BasicReference, HelpMenu | The visible chart opens FullStrategyChart. Controls and training topics have direct links. Older selections are retained for checkpoints. |
+| Session, Leave, Summary | The visible Session entry opens SessionMenu with overview, reports, bankroll and new session. The older end-session flow leads to Leave and Summary. |
+| DualBoot | The stock build omits the optional launcher preference feature. |
+
+The study comparisons used a clock that advances by 10 ms with up to 64 work units per tick. In 46 timed routes, **2,932 of 2,932** checks matched, including graph updates, switching to a lesson and replacing a running study. Across nine additional stop, update and resume routes, **1,443 of 1,443** checks matched at the same simulated times. These are separate from the controller total. Real processing speed depends on the board, drawing and audio work.
+
+A separate low-memory run limited the study buffer to one word. It repeated all 65 study routes with 2,568 matching events. For another 981 graph and report frames, the tests compared results after the same number of completed sessions. Those comparisons use different elapsed times because the fallback recalculates some results.
 
 ## Included tests and private checks
 
@@ -57,19 +78,29 @@ The public source includes the Blood tests in [src](../src), the [board logic te
 | Expected value | 54,288 additional two-card situations. Computed values compare at millionths of the original wager. |
 | Rendering | 2,516 graphics checks plus 8,194 rounding inputs. A separate 340-event comparison matched all 17 start palettes from the cut screen through settlement. |
 | Sound | Exact digest for all 841,872 bytes of the original sound bank. All 6,619,136 combinations of 16-bit input and whole-percent gain matched the original signed conversion in both the Stick driver compiled on the host and the offline preview. The test also verified both packed stereo channels. |
-| Hardware model | [Board logic tests](../test/board/README.md) exercise control timing, 12 split transitions, eight cases where button sampling coincides with a transition, and audio with synthetic buffers. Both standard and sanitized runs passed. No sound is played. |
-| Installer | 13 synthetic tests using an in-memory device, including interrupted writes, pairing failure, readback and rollback. |
-| Offline preview | Headless Chrome with audio muted, network disabled and separate desktop and phone viewports. Cut, deck selection, play, menu, count quiz, simultaneous submit, restart, keyboard and touch checked. A separate simulated clock checks press, hold and release at the 900 ms split boundary. |
+| Hardware model | [Board logic tests](../test/board/README.md) exercise control timing, 12 split transitions, eight cases where button sampling coincides with a transition, audio with synthetic buffers, all 256 brightness settings and 19 simulated external RAM scenarios. Both standard and sanitized runs passed. No sound is played. |
+| Installer | 14 synthetic tests using an in-memory device, including interrupted writes, pairing failure, readback and rollback. |
+| Offline preview | Headless Chrome with audio muted, network disabled and separate desktop and phone viewports. Cut, deck selection, play, menu, count quiz, simultaneous submit, restart, keyboard and touch checked. A separate simulated clock checks press, hold and release at the 900 ms split boundary and exercises pausing, resuming and restarting a custom study. |
 
 Separate upstream checks recorded 459 passing core Rust tests. Two upstream checks need context. The historical table fixture disagrees with the supplied release on its older reference frames. The Chrome resume automation expects earlier menu positions and hold behavior. Neither is counted as an unqualified pass. Earlier checks of the original Rust targets included StickS3 versus Waveshare and native versus browser. Those do not establish a round-screen Blood port.
 
 ## Physical StickS3
 
-### Installed v1.0.1 build
+### Installed v1.0.2 build
 
-A clean build reproduced the [locked outputs](../release.lock.json), including the 3,161,232-byte application with SHA-256 `82337ce44819190af8e9156b2d9120883738e1f4fd6e3bab81e16cf71e224a6a`. The [patch notes](../CHANGELOG.md) cover the changes since v1.0.0. The asset bank digest stayed the same.
+The [locked build](../release.lock.json) produced a 3,172,944-byte application. A separate clean build reproduced the firmware, ELF, bank and offline preview byte for byte. Before installation, we verified the paired board, security settings, flash digest and partition table. The private updater changed only application sectors from `0x10000` through `0x316fff`. The full 8 MiB readback matched the planned image exactly, including the original loader, partition table and data. The preceding Blood build and the stock image both reconstructed correctly offline.
 
-The installation used one paired board. Board identity, security settings, partition layout and the full flash digest were checked before programming. A private deployment script wrote only the application at `0x10000`. The first 8,388,608-byte readback matched the planned image, preserving the bootloader, partition sector, OTA information and data partitions. Offline recovery tests reconstructed both the preceding Blood image and the original stock firmware.
+The updater confirmed the device write digest and compared all 8,388,608 flash bytes before requesting a restart. USB did not reconnect after the reset. Boot, panel output, controls, playback and live gameplay on this red build remain unverified. The hardware results below belong to earlier firmware.
+
+### Earlier v1.0.2 candidate with navy menus
+
+The previous candidate had the same menu label but used the navy colors and the earlier one-decimal true-count formatter. Its application SHA-256 was `3c2fb5536c757e03ed09b4f7a21f42ae361bb074c09acba937cf2e80a0d9075d`. On the paired StickS3 it passed 430 screen and state checks across 44 views, all eight Guide split screens, and a separate 128-session study with 78 state checks and 25 screen captures. A 100-round run across three shoes matched all 224 states and 113 sampled screens. A second read matched all 8,388,608 flash bytes. The hardware tests were muted.
+
+### Previous v1.0.1 build
+
+A clean build reproduced the v1.0.1 outputs, including the 3,161,232-byte application with SHA-256 `82337ce44819190af8e9156b2d9120883738e1f4fd6e3bab81e16cf71e224a6a`. The [patch notes](../CHANGELOG.md) cover the changes since v1.0.0. The asset bank digest stayed the same.
+
+The installation used one paired board. Board identity, security settings, partition layout and the full flash digest were checked before programming. A private deployment script wrote only the application at `0x10000`. The initial 8,388,608-byte readback matched the planned image, preserving the bootloader, partition sector, OTA information and data partitions. Offline recovery tests reconstructed both the preceding Blood image and the original stock firmware.
 
 | Check | Result |
 | --- | --- |
@@ -108,6 +139,6 @@ A second full read after the endurance test matched all 8,388,608 bytes of the e
 
 The first implementation restarted the digital audio stream for each clip. Recent builds keep the stream running between ordinary cues. The application uses 14 supplied clips at a nominal 22,050 Hz. The test mute disables the amplifier and substitutes zeroes at the output while still exercising the sample converter, queue and transfer timing.
 
-The normal playback buffer holds eight pages of 256 frames. The port can queue three more pages before a long draw, adding up to about 35 ms. Bursts of USB commands can interrupt the Win and Blackjack cues at different times because the port reads one event at a time. After an underrun, v1.0.1 retains the unread part of the clip during a successful restart. Host tests injected stalled transfers, DMA faults and restart failure. The latter shuts down output. No underrun was deliberately induced on hardware.
+The Stick driver now keeps eight 256-frame pages in flight and replenishes them at image and text drawing calls. Host checks exercised a synthetic 104 ms draw, 56 clip transitions, stalled transfers, DMA faults and restart failure. If recovery succeeds, playback continues with the unread samples. A failed restart shuts down output. No underrun was induced on hardware. Rapid USB inputs can still interrupt cues at different instants from the original.
 
-The checks support agreement for the recorded inputs. They do not establish universal 1:1 equivalence or verify the sound heard from the speaker on v1.0.1.
+The checks support agreement for the recorded inputs. They do not establish universal 1:1 equivalence or verify the sound heard from the speaker on v1.0.2.

@@ -58,7 +58,7 @@ priv fn st_detail_line(mut row:[u8],s:[i32],v:[i32],i:i32) {
         let rounds=if current {s[ST_ENGINE+9]}
             else if s[ST_COHORT]>0 {s[ST_SUSPENDED]} else {s[ST_LAST_ROUNDS]}
         if i==0 {
-            if s[PAUSED]!=0 && s[ST_PROGRESS]==1 {put(mut row,b"Paused")}
+            if st_pause_shown(s)!=0 && s[ST_PROGRESS]==1 {put(mut row,b"Paused")}
             else if s[ST_PROGRESS]==1 && (s[ST_SUMMARIZE]>0 || s[ST_TO]<s[ST_COUNT]-1 || s[ST_STOP]==4) {put(mut row,b"Summarizing")}
             else {selection(mut row,b"Preparing|Running|Complete|Cancelled|Failed",s[ST_PROGRESS])}
         } else if i==1 {pair_num(mut row,st_completed(s),b" / ",s[ST_SIM+12])
@@ -76,7 +76,7 @@ priv fn st_detail_line(mut row:[u8],s:[i32],v:[i32],i:i32) {
         return
     }
     if live && (count==0 || position<s[ST_VALID]) {
-        if i==0 {put(mut row,b"Preparing the simulation...")}
+        if i==0 {put(mut row,b"Open a study or run a simulation.")}
         return
     }
     if d==1 && page==0 {
@@ -187,7 +187,8 @@ priv fn st_details(mut f:[u16],a:[u8],s:[i32],v:[i32]) {
     let page=s[PAGE]
     let d=s[ST_DETAIL]
     let title=[0u8;72]
-    if d==1 {put(mut title,b"POINT ")
+    if (d==0 || d==1) && s[STUDY_IDX]<0 && s[ST_SAMPLE]==0 {put(mut title,b"NO RESULTS YET")}
+    else if d==1 {put(mut title,b"POINT ")
         st_group(mut title,st_round(s,s[ST_POS]).to_u64())
         add(mut title,b"  ")
         pair_num(mut title,page+1,b"/",2)}

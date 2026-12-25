@@ -1,13 +1,13 @@
 namespace trainer
 
-priv fn gfx_bg() -> u16 { rgb(7,5,30) }
-priv fn gfx_panel() -> u16 { rgb(24,19,59) }
-priv fn gfx_select() -> u16 { rgb(44,38,83) }
-priv fn gfx_line() -> u16 { rgb(61,49,98) }
+priv fn gfx_bg() -> u16 { rgb(30,5,7) }
+priv fn gfx_panel() -> u16 { rgb(59,19,24) }
+priv fn gfx_select() -> u16 { rgb(83,38,44) }
+priv fn gfx_line() -> u16 { rgb(98,49,61) }
 priv fn gfx_gold() -> u16 { rgb(255,255,0) }
 priv fn gfx_white() -> u16 { rgb(255,255,255) }
-priv fn gfx_muted() -> u16 { rgb(168,155,193) }
-priv fn gfx_dark() -> u16 { rgb(11,8,36) }
+priv fn gfx_muted() -> u16 { rgb(193,155,168) }
+priv fn gfx_dark() -> u16 { rgb(36,8,11) }
 
 priv fn gfx_len(msg: [u8]) -> u64 {
     let i = 0u64

@@ -252,6 +252,7 @@ __attribute__((noreturn)) void device_main(void) {
     /* Bring up all board peripherals at the loader clock. */
     clock_mhz=80;
     prev_cycles=cycles();
+    (void)study_memory();
     board_init();
     audio_init();
     device_feed();
@@ -279,9 +280,10 @@ __attribute__((noreturn)) void device_main(void) {
         else if (!redraw) redraw|=serial_input();
         redraw|=app_step(DEVICE_TICK,device_millis());
         if (redraw) {
-            audio_before_render();
+            audio_service();
             uint32_t t=device_millis();
             app_render();
+            audio_refill();
             device_feed();
             render_ms=device_millis()-t;
             t=device_millis();

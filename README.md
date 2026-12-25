@@ -1,6 +1,6 @@
 # Blackjack Trainer in Blood
 
-**[v1.0.1](CHANGELOG.md) · M5Stack StickS3 · [Written in Blood](docs/Implementation.md)**
+**[v1.0.2](CHANGELOG.md) · M5Stack StickS3 · [Written in Blood](docs/Implementation.md)**
 
 Play blackjack with two buttons. Test a decision, switch on coaching, or work through the count one card at a time. The trainer uses virtual chips and runs offline.
 
@@ -29,7 +29,7 @@ Hold **Grey** for the menu. Legal double, split and surrender actions appear at 
 
 Choose Basic or Hi-Lo, practice counts, bets and deviations, or inspect strategy charts and expected values. Change the rules, limits, speed and seats. Review the session graph, decisions and bankroll over time.
 
-A restart starts a fresh six-deck session with $1,000 in chips and a $5 bet. The game starts with red felt and red card backs 75% of the time. [Details and measured limits](docs/Coverage.md) include the exact odds, numerical bounds and simulation timing.
+The menus use a dark red theme. “Blue” in the help text refers to the button on the StickS3. A restart starts a fresh six-deck session with $1,000 in chips and a $5 bet. The game starts with red felt and red card backs 75% of the time. [Details and measured limits](docs/Coverage.md) include the exact odds, numerical bounds and simulation timing.
 
 ## Build and try it
 
@@ -52,4 +52,4 @@ The round Waveshare 1.75C remains a future target. For the original devices and 
 
 ## Project status
 
-The main menu shows `v1.0.1`. The device image identifies itself as `1.0.1-blood`. All 430 scripted checkpoints across 44 views on the StickS3 matched the expected v1.0.1 display and shared game state. The [test report](docs/Validation.md) covers 35,465 host checkpoints, comparisons with the original version text and the limits of the hardware tests. The [engine report](docs/Engine.md) covers 17,780 simulated rounds. Read [the notices](NOTICE.md) for attribution and the scope of this source release.
+The main menu shows `v1.0.2`. The device image identifies itself as `1.0.2-blood`. The red build passed a full flash readback. Its post-restart screen checks are pending. The [test report](docs/Validation.md) covers 35,465 host checkpoints, comparisons with the original version text and the limits of the hardware tests. The [engine report](docs/Engine.md) covers 17,780 simulated rounds. Read [the notices](NOTICE.md) for attribution and the scope of this source release.

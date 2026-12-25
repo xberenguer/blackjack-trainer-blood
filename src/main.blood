@@ -1,6 +1,6 @@
 namespace trainer
 
-// The Stick and the host test runner use these same five entry points.
+// The Stick and the host test runner use these same six entry points.
 @export("bj_colors")
 pub fn colors(word:u32)->i32 {
     if word<5296 {return -1}
@@ -223,7 +223,6 @@ pub fn step(mut s:[i32],event:i32,stamp:i32)->i32 {
     s[AUDITIONS]=0
     s[NOW]=ms
     let changed=tick(mut s)
-    if study_view(s[VIEW]) && study_tick(mut s) {changed=true}
     if event!=0 {dispatch(mut s,event)}
     if s[VIEW]==V_TABLE && !busy(s) && (s[0]==2 || s[0]==3) {
         let shown=if s[MODE]==3 {s[GUIDE_COUNT]} else {s[COUNT]}
@@ -271,6 +270,8 @@ pub fn main() {
     assert boot(mut s,109,0,colors(6001))==1
     assert step(mut s,0,0)==0
     assert focus(s)==0
+    let scratch=[0i32;1]
+    assert study_service(mut s,mut scratch,64)==0
     assert draw(mut s,mut f,a)== -1
 }
 test "bucket frequencies" {

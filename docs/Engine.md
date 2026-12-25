@@ -1,6 +1,6 @@
-# Blood v1.0.1 engine results against Blackjack Trainer v0.12.24
+# Blood v1.0.2 engine results against Blackjack Trainer v0.12.24
 
-The Blood engine matched the expected results on the sampled inputs below. The comparison ran on an ARM64 Linux host. The [device validation report](Validation.md) covers the installed StickS3 firmware separately.
+The Blood engine matched the expected results on the sampled inputs below. The comparison ran on an ARM64 Linux host. The [validation report](Validation.md) separates host comparisons from other tests.
 
 ## Method
 
@@ -41,9 +41,9 @@ The expected-value comparisons use the supplied infinite-deck replacement model 
 
 The full package snapshot passed all 17 release-mode Blood tests. Four tests in the drill and session modules cover target availability, help, replay, history rollover, independent training and session resets, duplicate settlements, ledger checks, insurance and Hi-Lo cost exclusions.
 
-The engine tests compare state and calculations. They do not render menus. The separate controller checks used the [v1.0.1 version label](Validation.md#independent-version-comparison) for the main menu.
+The engine tests compare state and calculations. They do not render menus. The separate controller checks used the [v1.0.2 version label](Validation.md#independent-version-comparison) for the main menu.
 
-The nine regression traces matched **401 of 401** sampled 240 × 135 RGB565 frames, all fields shared by the adapters and cumulative cue counts. They cover the target list, original context, assistance, replay, policy, all 33 drill accuracy pages, twelve history pages, and session reports before and after play. A separate 12-event trace entering a recorded long-run study matched all 12 frames with the supplied simulation service active.
+The nine regression traces matched **401 of 401** sampled 240 × 135 RGB565 frames, all fields shared by the adapters and cumulative cue counts. They cover the target list, original context, assistance, replay, policy, all 33 drill accuracy pages, twelve history pages, and session reports before and after play. A separate 34-route comparison matched all 865 EV Review checkpoints. Blood stores the chosen expected value and its difference from the best evaluated action in double precision. Cash rounding happens after applying the wager.
 
 Additional private development checks covered the drill generator and session accounting.
 
@@ -51,8 +51,14 @@ Additional private development checks covered the drill generator and session ac
 - A deterministic 5,000-round synthetic ledger was compared with the supplied session analysis model. Every round matched on the cumulative result, peak, drawdown, win/loss/push counts, streaks, wager totals and sample standard deviation. Total stakes reached 3,810,952,000 cents. An inconsistent ledger stopped capture.
 - Further report checks exercised 280 recorded decisions, 24 wager grades, both assistance buckets, Hi-Lo and partial exclusions, navigation, history rollover and reset. Headless rendering completed for 874 drill frames and 520 report frames. Only the comparison traces above included direct pixel comparisons.
 
+## Custom studies
+
+The [scheduler](../src/study_service.blood) advances at most 64 units per service call. A unit can start a session, play one engine action, record one checkpoint or advance a report calculation. If the balance drops below the minimum bet, the remaining checkpoints retain that balance. Reports normally publish after every 16 completed sessions and at the end. A manual update can publish earlier. Pausing stops play while an outstanding report can finish. Cancelling excludes unfinished play from the graph.
+
+With the full workspace, the host tests matched all 2,932 events in 46 timed routes and all 1,443 events in nine partial-run routes. Each adapter received identical inputs and waits, with one service call per simulated step of up to 10 ms. [Coverage](Coverage.md) explains the sampling limits and the smaller fallback runner.
+
 ## Limits
 
 The controller tests used logical events at simulated times and checked rendered bytes and requested sound cues. Physical switches, LCD output, speaker audio, storage, power loss, boot and real-time performance are outside this suite. The comparisons cover only the declared routes and seeds. They do not demonstrate universal gameplay or presentation parity.
 
-The Blood arena stores chip balances and counts as signed 32-bit words. The upstream engine uses wider counters and balances. Very large winnings or extremely long sessions can exceed the port's representation. Session stakes and costs use double-precision accumulators, while the original session model uses wider integer moments for dispersion. Agreement on the exercised ledgers does not establish equality at every numerical limit.
+The Blood arena stores chip balances and counts as signed 32-bit words. The upstream engine uses wider counters and balances. Very large winnings or extremely long sessions can exceed the port's representation. Session stakes and costs use double-precision accumulators, while the original session model uses wider integer moments for dispersion. For custom study uncertainty, Blood sums squared differences from the first sample in double precision. The reference uses 128-bit integer sums before conversion. Results near a rounding boundary can differ.

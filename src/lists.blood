@@ -111,7 +111,7 @@ priv fn draw_list(mut f:[u16],a:[u8],s:[i32]) {
         if s[EDIT_MIN]!=0 {gfx_title(mut f,a,b"MINIMUM BET",sub,BG)}
         else {gfx_title(mut f,a,b"MAXIMUM BET",sub,BG)}
     } else {gfx_title(mut f,a,list_title(v),sub,BG)}
-    if v==V_MENU {label(mut f,a,232,6,b"v1.0.1",10,rgb(160,160,160),false,2)}
+    if v==V_MENU {label(mut f,a,232,6,b"v1.0.2",10,rgb(160,160,160),false,2)}
     let text=[0u8;512]
     let n=list_count(s)
     let j=0u64
@@ -142,7 +142,7 @@ priv fn slider(mut f:[u16],a:[u8],s:[i32]) {
     num(mut msg,n)
     add(mut msg,b"%")
     label(mut f,a,120,48,msg,24,GOLD,true,1)
-    rect(mut f,24,84,192,6,rgb(24,19,59))
+    rect(mut f,24,84,192,6,rgb(59,19,24))
     rect(mut f,24,84,192*n/100,6,rgb(160,160,160))
     if vol {label(mut f,a,120,101,b"HOLD BLUE: TEST   HOLD GREY: GAME",9,MUTED,false,1)}
     else {label(mut f,a,120,101,b"HOLD GREY: GAME",9,MUTED,false,1)}

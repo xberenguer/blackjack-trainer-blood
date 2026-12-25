@@ -1,0 +1,276 @@
+namespace trainer
+
+// One sample for each of 1,024 sessions at every one of 129 checkpoints.
+// Only the simulation owns this extra memory. A game restart invalidates the
+// cursor, so no sample from an earlier run can join a new cohort.
+priv const STUDY_WORDS:u64=135168
+priv const SORT_VALUES:u64=132096
+priv const NEW_CURVE:u64=133120
+priv const NEW_ERRORS:u64=134023
+priv const ST_FULL:u64=20519
+priv const ST_COMMAND:u64=20520
+priv const ST_HIDDEN:u64=20521
+priv const ST_SHOWN:u64=20522
+priv const ST_SHOWN_PAUSE:u64=20523
+
+// Lessons suspend all work without changing the user's explicit pause setting.
+// The status and menu label retain the sampled pause until the next refresh.
+priv fn st_lesson_pauses(s:[i32])->bool {
+    (s[VIEW]==V_LONG_RUN_EV_DETAILS && s[ST_DETAIL]==5) || s[ST_ORIGIN]>1
+}
+priv fn st_pause_shown(s:[i32])->i32 {
+    if s[ST_FULL]!=0 {s[ST_SHOWN_PAUSE]} else {s[PAUSED]}
+}
+
+// The low-memory runner uses this region for a small batch of samples instead.
+priv const JOB:u64=4400
+priv const CONTINUE_JOB:u64=4401
+priv const SAMPLE_INDEX:u64=4402
+priv const REPORT_INDEX:u64=4403
+priv const COLLECTED:u64=4404
+priv const SORT_BEGIN:u64=4405
+priv const SORT_END:u64=4406
+priv const SORT_ROOT:u64=4407
+priv const SORT_LIMIT:u64=4408
+priv const SORT_ACTIVE:u64=4409
+priv const BALANCE_SUM:u64=4410
+priv const SQUARE_SUM:u64=4412
+priv const COUNT_BELOW:u64=4414
+priv const COUNT_ABOVE:u64=4415
+priv const FULL_ROUNDS:u64=4416
+priv const NEW_AHEAD:u64=4418
+priv const NEW_SE:u64=4419
+priv const IS_CANCELLED:u64=4420
+priv const UPDATE_ASKED:u64=4421
+
+priv const JOB_START:i32=0
+priv const JOB_RECORD:i32=1
+priv const JOB_PLAY:i32=2
+priv const JOB_COLLECT:i32=3
+priv const JOB_SORT:i32=4
+priv const JOB_POINT:i32=5
+priv const JOB_PUBLISH:i32=6
+
+priv fn study_long(s:[i32],k:u64)->u64 {
+    s[k].to_u32().to_u64() | (s[k+1].to_u32().to_u64()<<32)
+}
+priv fn study_save_long(mut s:[i32],k:u64,x:u64) {
+    s[k]=eng_low(x)
+    s[k+1]=eng_high(x)
+}
+priv fn st_collect_start(mut s:[i32]) {
+    s[COLLECTED]=0
+    s[COUNT_BELOW]=0
+    s[COUNT_ABOVE]=0
+    study_save_long(mut s,BALANCE_SUM,0)
+    session_store(mut s,SQUARE_SUM,0.0)
+    s[JOB]=JOB_COLLECT
+}
+priv fn st_build_report(mut s:[i32]) {
+    s[CONTINUE_JOB]=s[JOB]
+    s[REPORT_INDEX]=0
+    s[UPDATE_ASKED]=0
+    st_collect_start(mut s)
+}
+priv fn st_collect_value(mut s:[i32],mut w:[i32]) {
+    let row=s[COLLECTED]
+    if row==s[ST_DONE] {
+        s[SORT_BEGIN]=row/2
+        s[SORT_END]=row
+        s[SORT_LIMIT]=row
+        s[SORT_ACTIVE]=0
+        s[JOB]=JOB_SORT
+        return
+    }
+    let v=w[(row*s[ST_COUNT]+s[REPORT_INDEX]).to_u64()]
+    w[SORT_VALUES+row.to_u64()]=v
+    let delta=v.to_f64()-w[SORT_VALUES].to_f64()
+    session_store(mut s,SQUARE_SUM,session_real(s,SQUARE_SUM)+delta*delta)
+    study_save_long(mut s,BALANCE_SUM,study_long(s,BALANCE_SUM)+v.to_u64())
+    s[COUNT_BELOW]+=yes(v<s[ST_SIM+3]*100)
+    s[COUNT_ABOVE]+=yes(v>s[ST_SIM+1]*100)
+    s[COLLECTED]=row+1
+}
+priv fn st_exchange(mut w:[i32],i:i32,j:i32) {
+    let a=SORT_VALUES+i.to_u64()
+    let b=SORT_VALUES+j.to_u64()
+    let x=w[a]
+    w[a]=w[b]
+    w[b]=x
+}
+// Each pass either begins a sift, descends one level, or finishes the heap.
+priv fn st_heap_step(mut s:[i32],mut w:[i32]) {
+    if s[SORT_ACTIVE]!=0 {
+        let root=s[SORT_ROOT]
+        let left=root*2+1
+        if left<s[SORT_LIMIT] {
+            let k=SORT_VALUES+left.to_u64()
+            let best=if left+1<s[SORT_LIMIT] && w[k+1]>w[k] {left+1} else {left}
+            if w[SORT_VALUES+root.to_u64()]<w[SORT_VALUES+best.to_u64()] {
+                st_exchange(mut w,root,best)
+                s[SORT_ROOT]=best
+                return
+            }
+        }
+        s[SORT_ACTIVE]=0
+    } else if s[SORT_BEGIN]>0 {
+        s[SORT_BEGIN]-=1
+        s[SORT_ROOT]=s[SORT_BEGIN]
+        s[SORT_LIMIT]=s[ST_DONE]
+        s[SORT_ACTIVE]=1
+    } else if s[SORT_END]>1 {
+        s[SORT_END]-=1
+        st_exchange(mut w,0,s[SORT_END])
+        s[SORT_ROOT]=0
+        s[SORT_LIMIT]=s[SORT_END]
+        s[SORT_ACTIVE]=1
+    } else {s[JOB]=JOB_POINT}
+}
+priv fn st_save_point(mut s:[i32],mut w:[i32]) {
+    let n=s[ST_DONE]
+    let sum=study_long(s,BALANCE_SUM)
+    let p=s[REPORT_INDEX].to_u64()
+    let a=NEW_CURVE+p*7
+    w[a]=st_quantile(w,SORT_VALUES,n,10)
+    w[a+1]=st_quantile(w,SORT_VALUES,n,25)
+    w[a+2]=st_quantile(w,SORT_VALUES,n,50)
+    w[a+3]=st_quantile(w,SORT_VALUES,n,75)
+    w[a+4]=st_quantile(w,SORT_VALUES,n,90)
+    w[a+5]=st_even(sum.to_i64(),n.to_i64())
+    w[a+6]=s[COUNT_BELOW]
+    let error=0.0f64
+    if n>1 {
+        let size=n.to_f64()
+        let center=w[s[REPORT_INDEX].to_u64()]
+        let offset=sum.to_f64()-size*center.to_f64()
+        let variance=(size*session_real(s,SQUARE_SUM)-offset*offset)/(size*size*(size-1.0))
+        if variance>0.0 {
+            error=f64.from_bits((variance.to_bits()>>1)+0x1ff8000000000000u64)
+            for _ in 0i32..8 {error=(error+variance/error)*0.5}
+        }
+    }
+    session_store(mut w,NEW_ERRORS+p*2,error)
+    s[REPORT_INDEX]+=1
+    if s[REPORT_INDEX]<s[ST_COUNT] {st_collect_start(mut s)}
+    else {
+        s[NEW_AHEAD]=s[COUNT_ABOVE]
+        s[NEW_SE]=error.to_i32()
+        s[JOB]=JOB_PUBLISH
+    }
+}
+priv fn st_publish_results(mut s:[i32],w:[i32]) {
+    let size=s[ST_COUNT].to_u64()
+    for k in 0u64..size*7 {s[ST_CURVE+k]=w[NEW_CURVE+k]}
+    for k in 0u64..size*2 {s[ST_STANDARD_ERRORS+k]=w[NEW_ERRORS+k]}
+    s[ST_AHEAD]=s[NEW_AHEAD]
+    s[ST_SE]=s[NEW_SE]
+    s[ST_REPORT_LO]=s[FULL_ROUNDS]
+    s[ST_REPORT_HI]=s[FULL_ROUNDS+1]
+    s[ST_REPORT_STOPPED]=s[ST_STOPPED]
+    s[ST_VALID]=0
+    s[ST_SAMPLE]=s[ST_DONE]
+    if s[IS_CANCELLED]!=0 || s[ST_DONE]==s[ST_SIM+12] {
+        s[ST_PROGRESS]=if s[IS_CANCELLED]!=0 {3i32} else {2i32}
+    } else {s[JOB]=s[CONTINUE_JOB]}
+}
+priv fn st_record_point(mut s:[i32],mut w:[i32]) {
+    let rounds=s[ST_ENGINE+9]
+    let below=s[ST_ENGINE+1]<s[ST_ENGINE+37]
+    let finished=below || rounds>=s[ST_SIM]
+    let point=s[SAMPLE_INDEX]
+    if point<s[ST_COUNT] && (finished || st_round(s,point)<=rounds) {
+        w[(s[ST_DONE]*s[ST_COUNT]+point).to_u64()]=s[ST_ENGINE+1]
+        s[SAMPLE_INDEX]+=1
+    } else if finished {
+        s[ST_DONE]+=1
+        s[ST_STOPPED]+=yes(below)
+        study_save_long(mut s,FULL_ROUNDS,study_long(s,FULL_ROUNDS)+rounds.to_u64())
+        s[JOB]=JOB_START
+        if s[ST_DONE]==s[ST_SIM+12] || s[ST_DONE]%16==0 {st_build_report(mut s)}
+    } else {s[JOB]=JOB_PLAY}
+}
+priv fn st_one_unit(mut s:[i32],mut w:[i32])->bool {
+    if s[JOB]<JOB_COLLECT {
+        let pending=s[ST_DONE]>s[ST_SAMPLE]
+        if s[PAUSED]!=0 && !(s[UPDATE_ASKED]!=0 && pending) {return false}
+        if s[IS_CANCELLED]!=0 || s[UPDATE_ASKED]!=0 {
+            if pending {st_build_report(mut s)}
+            else if s[IS_CANCELLED]!=0 {
+                s[ST_PROGRESS]=3
+                return false
+            }
+        }
+    }
+    let job=s[JOB]
+    if job==JOB_START {
+        if !st_new(mut s[16384..21504]) {s[ST_PROGRESS]=4
+            return false}
+        s[SAMPLE_INDEX]=0
+        s[JOB]=JOB_RECORD
+    } else if job==JOB_RECORD {st_record_point(mut s,mut w)}
+    else if job==JOB_PLAY {
+        let before=s[ST_ENGINE+9]
+        if !st_play(mut s[16384..21504]) {s[ST_PROGRESS]=4
+            return false}
+        if s[ST_ENGINE]==5 && s[ST_ENGINE+9]!=before {s[JOB]=JOB_RECORD}
+    } else if job==JOB_COLLECT {st_collect_value(mut s,mut w)}
+    else if job==JOB_SORT {st_heap_step(mut s,mut w)}
+    else if job==JOB_POINT {st_save_point(mut s,mut w)}
+    else {st_publish_results(mut s,w)}
+    s[ST_PROGRESS]==1
+}
+// Keep the presented counters separate from the engine's live cursor. The
+// original samples at 200 ms intervals and only repaints long hands every
+// thousand rounds, except on a command, a publication or a status change.
+priv fn st_refresh_progress(mut s:[i32],published:bool)->bool {
+    let command=s[ST_COMMAND]!=0 || s[ST_HIDDEN]!=0
+    if !command && !published && s[NOW]-s[ST_REFRESH]<200 {return false}
+    s[ST_HIDDEN]=0
+    s[ST_COMMAND]=0
+    s[ST_REFRESH]=s[NOW]
+    let at=if s[JOB]>=JOB_COLLECT {s[CONTINUE_JOB]} else {s[JOB]}
+    let rounds=s[ST_ENGINE+9]
+    let paused=yes(s[ST_PROGRESS]==1 && (s[PAUSED]!=0 || st_lesson_pauses(s)))
+    let summarizing=yes(s[JOB]>=JOB_COLLECT && paused==0)
+    let repaint=published || command || s[ST_PROGRESS]!=1 || s[ST_SHOWN]!=s[ST_DONE] ||
+        s[ST_SUSPENDED]/1000!=rounds/1000 || s[ST_SUMMARIZE]!=summarizing || s[ST_SHOWN_PAUSE]!=paused
+    s[ST_SHOWN_PAUSE]=paused
+    s[ST_SHOWN]=s[ST_DONE]
+    s[ST_SUMMARIZE]=summarizing
+    s[ST_COHORT]=1
+    s[ST_SUSPENDED]=rounds
+    s[ST_UNFINISHED]=if at==JOB_START {0i32} else {rounds}
+    s[ST_ACTUAL]=s[FULL_ROUNDS]
+    s[ST_ACT_HI]=s[FULL_ROUNDS+1]
+    if s[VIEW]==V_LONG_RUN_EV_SETUP {st_normalize(mut s)}
+    repaint
+}
+
+@export("bj_study")
+pub fn study_service(mut s:[i32],mut workspace:[i32],budget:i32)->i32 {
+    if s.len()!=21504 || budget<0 || budget>64 {return -1}
+    if s[ST_PROGRESS]!=1 {return 0}
+    if !study_view(s[VIEW]) {
+        s[ST_HIDDEN]=1
+        return 0
+    }
+    if workspace.len()<STUDY_WORDS {
+        if s[ST_FULL]!=0 {return -1}
+        return yes(budget>0 && study_tick(mut s))
+    }
+    if s[ST_FULL]==0 {
+        if budget==0 {return 0}
+        for i in JOB..UPDATE_ASKED+1 {s[i]=0}
+        s[ST_ENGINE+9]=0
+        s[ST_FULL]=1
+        s[ST_SHOWN]=0
+        s[ST_SUSPENDED]=0
+    }
+    let previous=s[ST_SAMPLE]
+    if !st_lesson_pauses(s) {
+        for _ in 0i32..budget {
+            if !st_one_unit(mut s,mut workspace) {break}
+        }
+    }
+    yes(st_refresh_progress(mut s,previous!=s[ST_SAMPLE]))
+}

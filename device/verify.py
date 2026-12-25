@@ -38,7 +38,7 @@ def verify(img, elf, symbols, bank):
     require(img[12:14] == b"\x09\x00" and img[23] == 1, "chip or digest flag")
     require(hashlib.sha256(img[:-32]).digest() == img[-32:], "app SHA256")
     require(img[32:36] == bytes.fromhex("3254cdab"), "missing ESP app descriptor")
-    require(img[48:80] == b"1.0.1-blood".ljust(32, b"\0"), "Blood firmware version")
+    require(img[48:80] == b"1.0.2-blood".ljust(32, b"\0"), "Blood firmware version")
     require(img[80:112] == b"bj-blood-sticks3".ljust(32, b"\0"), "application name")
     require(img[0xB0:0xD0] == hashlib.sha256(elf).digest(), "ELF SHA256 mismatch")
     require(img[212] == 16, "MMU page size")

@@ -17,14 +17,15 @@ OUT = Path(os.environ.get("BLOOD_DEVICE_OUT") or TOOLS / "port-device")
 PREFIX = os.environ.get("CROSS_COMPILE") or str(TOOLS / "packages/xtensa-esp32s3-elf/bin/xtensa-esp32s3-elf-")
 CALLS = {
     "app_init": {"bj_colors", "bj_boot"},
-    "app_step": {"bj_step"},
+    "app_step": {"bj_step", "bj_study"},
     "app_presented": {"bj_step"},
     "app_render": {"bj_draw"},
     "app_status": {"bj_focus"},
 }
 EXPORTS = set().union(*CALLS.values())
-C_SOURCES = {"app.c", "runtime.c", "board.c", "cpu.c", "audio.c", "platform.c"}
-LOADS = ["boot.o", "cpu.o", "board.o", "audio.o", "platform.o", "user-0.o", "user-1.o", "blood.o", "libgcc.a"]
+REFILLS = {"gfx_image", "gfx_label_box"}
+C_SOURCES = {"app.c", "runtime.c", "board.c", "cpu.c", "psram.c", "audio.c", "platform.c"}
+LOADS = ["boot.o", "cpu.o", "psram.o", "board.o", "audio.o", "platform.o", "user-0.o", "user-1.o", "blood.o", "libgcc.a"]
 TRAINER = r"blood\$trainer_trainer\.(\w+)\$[0-9a-f]{32}"
 
 
@@ -64,7 +65,7 @@ def audit_sources():
     require("build trainer.main" in build and "--emit ir" in build
             and 'lower.py "$ir" "$out/blood.o"' in build
             and 'device/build.sh "$out/bank.bin" app.c runtime.c "$out/blood.o"' in build
-            and 'boot.o cpu.o board.o audio.o platform.o "${objs[@]}" -lgcc' in link
+            and 'boot.o cpu.o psram.o board.o audio.o platform.o "${objs[@]}" -lgcc' in link
             and "-nostdlib" in link, "Review build or link recipe changes")
     size = sum(path.stat().st_size for path in sources)
     print(f"1. Source | {len(sources)} .blood files ({size:,} bytes), including package.blood "
@@ -91,6 +92,10 @@ def audit_build():
     internal = set(re.findall(r"^\w+ t (blood\$\S+)$", run(PREFIX + "nm", obj), re.M))
     ir_names = set(re.findall(r'^define [^\n]+@"(blood\$[^"]+)"', ir, re.M))
     require(internal and internal <= ir_names, "Object symbols absent from Blood IR")
+    points = re.findall(r'^define internal fastcc i8 @"' + TRAINER +
+                        r'"\([^\n]+\{\nentry_alloca:\n  call void @audio_refill\(\)$', ir, re.M)
+    require(set(points) == REFILLS and ir.count("@audio_refill") == 3
+            and "audio_refill" in imports, "Unexpected renderer DMA checkpoints")
     print("2. Build | Manifest, C header, WASM, Xtensa IR and object agree on", ", ".join(sorted(EXPORTS)))
     return imports, internal
 
@@ -129,17 +134,36 @@ def audit_link(source_names, imports, internal):
 
     for name in EXPORTS | retained:
         owned(name, loaded[-2])
-    for name, owner in zip(("cpu_start", "board_init", "audio_init", "device_main"), loaded[1:5]):
+    for name, owner in zip(("cpu_start", "study_memory", "board_init", "audio_init", "device_main"), loaded[1:6], strict=True):
         owned(name, owner)
     owned("device_entry", "boot.o", ".vectors")
     owned("device_bank", "boot.o", ".bank")
     for name in imports:
         if name.startswith("__blood_"):
             owned(name, "user-1.o")
+        elif name == "audio_refill":
+            owned(name, "audio.o")
         elif name in {"memcpy", "memset", "memmove"}:
             owned(name, "platform.o")
         else:
             require(any(lo <= symbols[name] < hi for lo, hi in helpers), f"Non-libgcc helper {name}")
+    # Xtensa emits an indirect windowed call. Resolve its literal from
+    # the final linked image, including any linker literal deduplication.
+    callbacks = set()
+    for caller in retained:
+        short = re.fullmatch(TRAINER, caller)[1]
+        if short not in REFILLS:
+            continue
+        code = run(PREFIX + "objdump", "-d", "--disassemble=" + caller, elf)
+        load = re.search(r"\bl32r\s+(a\d+), ([0-9a-f]+)[^\n]*\n[^\n]+\bcallx8\s+\1\b", code)
+        require(load, f"No renderer refill call in {short}")
+        addr = int(load[2], 16)
+        data = run(PREFIX + "objdump", "-s", "-j", ".flash.text",
+                   f"--start-address={addr}", f"--stop-address={addr+4}", elf)
+        word = struct.pack("<I", symbols["audio_refill"]).hex()
+        require(f"{addr:x} {word}" in data, f"Wrong refill target in {short}")
+        callbacks.add(short)
+    require(callbacks == REFILLS, "Missing renderer refill calls")
     for caller, expected in CALLS.items():
         owned(caller, "user-0.o")
         code = run(PREFIX + "objdump", "-d", "--disassemble=" + caller, elf)
@@ -147,7 +171,7 @@ def audit_link(source_names, imports, internal):
         require({n for address, n in calls if int(address, 16) == symbols[n]} == expected,
                 f"Unexpected Blood call targets from {caller}")
     print(f"3. Link | {len(retained)} internal trainer functions and {len(EXPORTS)} Blood exports. "
-          f"Verified {sum(map(len, CALLS.values()))} C calls, 6 C sources, boot.S and libgcc.")
+          f"Verified {sum(map(len, CALLS.values()))} C calls, 2 DMA checkpoints, 7 C sources, boot.S and libgcc.")
     return symbols
 
 

@@ -28,6 +28,7 @@ priv const ST_SUSPENDED:u64=4296
 priv const ST_UNFINISHED:u64=4297
 
 priv fn st_completed(s:[i32])->i32 {
+    if s[ST_FULL]!=0 {return s[ST_SHOWN]}
     if s[ST_STOP]==4 {s[ST_COHORT]}
     else if s[ST_TO]==s[ST_COUNT]-1 {s[ST_DONE]} else {s[ST_SAMPLE]}
 }
@@ -127,6 +128,9 @@ priv fn st_begin(mut s:[i32],replay:bool) {
     s[ST_UNFINISHED]=0
     s[ST_LAST_ROUNDS]=0
     s[ST_STOPPED]=0
+    s[ST_FULL]=0
+    s[ST_COMMAND]=1
+    s[ST_HIDDEN]=0
     s[ST_PROGRESS]=1
     s[ST_ACTUAL]=0
     s[ST_ACT_HI]=0
@@ -199,6 +203,11 @@ priv fn st_summarize(mut s:[i32],index:i32) {
 }
 priv fn st_stop(mut s:[i32],finish:bool) {
     if finish {s[PAUSED]=0}
+    if s[ST_FULL]!=0 {
+        if finish {s[IS_CANCELLED]=1} else {s[UPDATE_ASKED]=1}
+        s[ST_COMMAND]=1
+        return
+    }
     if s[ST_STOP]==4 {
         if finish {s[ST_PROGRESS]=3}
         return

@@ -67,9 +67,12 @@ priv fn st_chart(mut f:[u16],a:[u8],mut s:[i32],values:[i32]) {
     let first=if live {imax(s[ST_LEFT],s[ST_VALID])} else if browse {0i32} else {s[ST_LEFT]}
     let last=if browse {50i32} else {s[ST_RIGHT]}
     if first>last {
-        let wait:[u8]=if s[ST_PROGRESS]==1 {b"Preparing the simulation..."} else {b"NO RESULTS YET"}
-        st_text(mut f,a,120,51,wait,14,st_white(),true,224)
-        st_text(mut f,a,120,117,b"HOLD BLUE: MENU",10,st_muted(),false,224)
+        let wait:[u8]=if s[ST_PROGRESS]==3 {b"No completed sessions to display"}
+            else if st_pause_shown(s)!=0 {b"Simulation paused; results pending"}
+            else if s[ST_PROGRESS]!=0 {b"Simulation running; results pending"}
+            else {b"Loading simulation..."}
+        st_text(mut f,a,120,35,wait,14,st_white(),true,224)
+        st_text(mut f,a,120,65,b"Hold Blue/Left for chart actions",11,st_muted(),false,224)
         return
     }
     let pos=if browse {50i32} else {clamp_i(s[ST_POS],first,last)}

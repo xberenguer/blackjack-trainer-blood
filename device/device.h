@@ -13,12 +13,16 @@ extern uint64_t device_seed; /* Explicit serial seeds are 31-bit. Never in statu
 uint32_t device_random(void);
 uint32_t device_millis(void);
 void device_feed(void);
+/* First called by CPU0 before board_init. 524288 exclusive, initially zero
+ * int32_t slots for study results, or NULL if initialization failed. */
+int32_t *study_memory(void);
 void device_brightness(uint8_t level); /* raw 0..255 */
 void device_flip(int on);
 void device_puts(const char *s);
 void device_int(int32_t n);
 void device_audio_policy(int enabled, int percent, int categories);
 void device_audio(int cue, int audition); /* enqueue a bank clip, index 0..13 */
+int device_audio_feeding(void); /* still filling this clip, as distinct from draining */
 int device_audio_busy(void); /* includes clip frames queued to GDMA */
 void device_consume_release_tails(void);
 

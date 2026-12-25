@@ -1,5 +1,15 @@
 # Release notes
 
+## v1.0.2 · Red menus, study progress and playback
+
+- The six shared menu colors now use the original RGB values with red and blue swapped. The cards, startup probabilities, chart keys and button labels stay the same.
+- True counts shown to one decimal place now use the same rounding as the original game. For example, a running count of −19 with 80 undealt cards displays −12.3.
+
+- Custom studies now keep samples at every checkpoint in the StickS3’s external RAM. The graph and report use the same group of finished sessions while the next result is being prepared. A fallback is available when the memory check fails.
+- Study controls now preserve the correct selection after a replacement prompt. Opening a lesson suspends the simulation until you return.
+- The speaker driver refills its eight audio pages while drawing. Brightness follows the original conversion at all 256 input levels.
+- The menu shows `v1.0.2` and the device application reports `1.0.2-blood`. The [validation report](docs/Validation.md) separates hardware results from host comparisons.
+
 ## v1.0.1 · Decision review and split controls
 
 - EV Review now keeps full precision until it displays the value and cost of a decision. This corrects rounding differences of a cent on some wagers.

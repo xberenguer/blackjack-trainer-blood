@@ -77,7 +77,7 @@ static void check_clock(void) {
     assert(DMA(0x60)==28 && DMA(0x64)==BIT(12) && DMA(0xa8)==3);
 }
 static void check_ring(void) {
-    assert(submitted>=LEAD && submitted<=DRAW_LEAD);
+    assert(submitted==8 && submitted==LEAD);
     unsigned data=0;
     for (unsigned i=0;i<PAGES;i++) {
         unsigned n=(page+i)%PAGES;
@@ -113,14 +113,16 @@ static void recover(int cue,unsigned fault) {
     device_audio(cue,0);
     audio_dispatch();
     assert(playing==cue && remaining==lengths[cue]);
-    for (unsigned k=0;k<DRAW_LEAD && !buffered;k++) pump();
+    for (unsigned k=0;k<LEAD && !buffered;k++) pump();
     assert(buffered==FRAMES && remaining==lengths[cue]-FRAMES);
     const uint8_t *cursor=pcm;
     if (fault) DMA(0x68)=fault;
     else ms+=451;
+    audio_refill(); /* A draw must defer recovery to the main service. */
+    assert(starts==prior && underruns==errors && buffered==FRAMES && pcm==cursor);
     audio_service();
     assert(active && starts==prior+1 && underruns==errors+1);
-    assert(!amp_on && pm[0x11]==4 && submitted==DRAW_LEAD && !buffered);
+    assert(!amp_on && pm[0x11]==4 && submitted==LEAD && !buffered);
     assert(device_audio_busy() && playing==cue && remaining==lengths[cue]-FRAMES);
     assert(pcm==cursor && samples==done+FRAMES);
     check_ring();
@@ -137,7 +139,7 @@ static void recovery(void) {
     next[0]=0xff; next[1]=0x7f;
     recover(5,BIT(2));
     assert(pcm==next);
-    for (unsigned i=0;i<DRAW_LEAD-LEAD+1;i++) pump();
+    pump();
     assert(buffered==FRAMES && submitted==LEAD);
     assert(stereo[(page+submitted-1)%PAGES][0]);
     drain();
@@ -151,25 +153,77 @@ static void recovery(void) {
 /* Simulate asynchronous page returns, including bursts during redrawing.
  * The firmware must never modify a page still in the transfer queue. */
 static void stress(void) {
-    uint32_t state=31;
+    uint32_t state=31, expected=packets;
     unsigned initial=starts, errors=underruns;
     for (unsigned i=0;i<3000;i++) {
         state=state*1664525u+1013904223u;
         if ((state&15)==0) device_audio((state>>4)%14,0);
         audio_dispatch();
-        if (i%7==0) audio_before_render();
+        if (i%7==0) audio_refill();
         unsigned n=(state>>16)%(submitted-1);
         unsigned old=page, keep=submitted;
         uint16_t before[PAGES];
         for (unsigned k=n;k<keep;k++) before[k]=page_samples[(old+k)%PAGES];
         for (unsigned k=0;k<n;k++) ring[(page+k)%PAGES].flags&=~BIT(31);
         ms+=(n*256000u+11025u)/22050u;
-        audio_service();
+        expected+=n;
+        if (i%2) audio_service(); else audio_refill();
         check_ring();
         for (unsigned k=n;k<keep;k++) assert(page_samples[(old+k)%PAGES]==before[k]);
         assert(test_mute && !amp_on && underruns==errors && active && starts==initial);
     }
-    assert(packets>9000);
+    assert(packets==expected);
+}
+/* Model a render longer than the entire queue, with one refill every
+ * four or five pages. No callback may start the next cue, change power
+ * policy or extend the eight-page delay. */
+static void delayed_draw(void) {
+    unsigned prior=packets, cursor=head, check=checked=ms-1001;
+    unsigned last=starts;
+    audio_refill();
+    assert(submitted==LEAD && buffered==512 && remaining==256);
+    for (unsigned part=0;part<2;part++) {
+        for (unsigned k=0;k<4+part;k++) ring[(page+k)%PAGES].flags&=~BIT(31);
+        ms+=part ? 58:46;
+        audio_refill();
+        check_ring();
+        assert(!remaining && playing==7 && starts==last && cursor==head);
+        assert(checked==check && amp_on && !underruns);
+    }
+    assert(packets==prior+9 && !buffered);
+    audio_service();
+    assert(checked!=check);
+}
+/* Compare page boundaries with a one-frame-at-a-time reference reader.
+ * It stops at the first missing sample, including when several pages
+ * become writable in the same service call. */
+static void clip_endings(void) {
+    for (int cue=0;cue<14;cue++) {
+        for (unsigned span=1;span<=4;span++) {
+            unsigned written=0, reads=0, first=samples;
+            device_audio(cue,0);
+            device_audio(0,0);
+            audio_dispatch();
+            do {
+                assert(playing==cue && head!=tail);
+                for (unsigned j=0;j<span;j++) ring[(page+j)%PAGES].flags&=~BIT(31);
+                ms+=12*span;
+                audio_service();
+                check_ring();
+                for (unsigned i=0;i<span*FRAMES && reads<=lengths[cue];i++) {
+                    if (reads<lengths[cue]) written++;
+                    reads++;
+                }
+                assert(samples==first+written);
+                assert(!!(remaining || end_pending)==(reads<=lengths[cue]));
+                audio_dispatch();
+                assert((head==tail)==(reads>lengths[cue]));
+            } while (reads<=lengths[cue]);
+            assert(playing==0);
+            drain();
+            assert(samples==first+lengths[cue]+1);
+        }
+    }
 }
 int main(void) {
     fixture();
@@ -196,23 +250,22 @@ int main(void) {
         assert(samples-initial==lengths[i]);
     }
     assert(head==tail && !underruns && completed==14 && starts==1);
-    /* Back-to-back clips should be on adjacent pages without waiting for
-     * the first clip to leave the hardware queue. */
+    /* An exactly full last page needs one more write before the next cue. */
     unsigned before=samples;
     device_audio(2,0);
     device_audio(7,0);
     audio_dispatch();
     pump();
-    assert(!remaining && buffered==256 && submitted==LEAD);
+    assert(!remaining && end_pending && buffered==256 && submitted==LEAD);
     audio_dispatch();
+    assert(playing==2 && head!=tail);
+    pump();
+    assert(!end_pending && !page_samples[(page+submitted-1)%PAGES]);
+    audio_dispatch();
+    assert(playing==7 && head==tail);
     pump();
     assert(remaining==256 && buffered==512);
-    audio_before_render();
-    assert(submitted==DRAW_LEAD && buffered==768);
-    for (unsigned i=0;i<9;i++) ring[(page+i)%PAGES].flags&=~BIT(31);
-    ms+=104;
-    audio_service();
-    check_ring();
+    delayed_draw();
     drain();
     assert(completed==16 && samples-before==768 && starts==1 && !underruns);
     for (int i=5;i<=6;i++) {
@@ -247,6 +300,7 @@ int main(void) {
         drain();
     }
     assert(!underruns && completed==32);
+    clip_endings();
     recovery();
     /* A single numeric sentinel checks stereo packing in memory. Nothing
      * is written to a host audio device or exported to an audio file. */
@@ -288,5 +342,5 @@ int main(void) {
     audio_service();
     assert(!active && underruns==errors+2 && !amp_on);
     assert(!device_audio_busy() && playing==-1 && (DMA(0x80)&BIT(20)));
-    puts("PASS I2S clock, continuous DMA, queue, test mute, interruption and fault recovery");
+    puts("PASS I2S clock, eight-page DMA across 104 ms render, 56 clip boundaries, queue, test mute, interruption and fault recovery");
 }

@@ -50,14 +50,15 @@ def stock(data):
 
 
 # Prior builds are recognized only for validating their existing recovery sets.
+V101_APP_SHA = "82337ce44819190af8e9156b2d9120883738e1f4fd6e3bab81e16cf71e224a6a"
 V100_APP_SHA = "a7b70e0926c9e954ceb6916f8394d241bd4276212b19d1af0c2462f2f8954e1b"
 LEGACY_APP_SHA = "4a2f951e7f2eb3b8bd7dbe41f4ff00d4a880fa4a1093dddb049ddd5bcfc38b9a"
 
 
 def check_image(image, expected, *, for_recovery=False):
-    version = b"1.0.1-blood"
+    version = b"1.0.2-blood"
     if for_recovery:
-        version = {LEGACY_APP_SHA: b"0.12.24-blood", V100_APP_SHA: b"1.0.0-blood"}.get(expected, version)
+        version = {V101_APP_SHA: b"1.0.1-blood", LEGACY_APP_SHA: b"0.12.24-blood", V100_APP_SHA: b"1.0.0-blood"}.get(expected, version)
     require(0x100000 < len(image) <= LIMIT - APP and sha(image) == expected, "Wrong Blood image")
     require(image[:1] == b"\xe9" and image[2:4] == b"\0\x3f"
             and image[12:14] == b"\x09\0" and image[23] == 1
@@ -80,7 +81,7 @@ def build(folder, bank, expected):
             == [f"{expected}  blood.bin", f"{sha(elf)}  blood.elf"], "Build manifest mismatch")
     rows = [line.split() for line in (folder / "blood.sym").read_text().splitlines()]
     symbols = {row[2]: int(row[0], 16) for row in rows if len(row) == 3}
-    for name in ("boot", "step", "draw", "focus", "colors"):
+    for name in ("boot", "step", "draw", "focus", "colors", "study"):
         require(any(len(row) == 3 and row[1:] == ["T", "bj_" + name] for row in rows),
                 f"Missing bj_{name}")
     verify(image, elf, symbols, bank.read_bytes())

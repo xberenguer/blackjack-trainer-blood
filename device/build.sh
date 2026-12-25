@@ -29,7 +29,7 @@ cc=(nice -n 10 "${prefix}gcc" -Os -std=c11 -ffreestanding -fno-builtin -fno-comm
     -fno-stack-protector -fno-tree-loop-distribute-patterns -mtext-section-literals
     -mlongcalls -ffunction-sections -fdata-sections -Wall -Wextra -I"$here/.." -I"$here"
     -I"${BLOOD_HEADER_DIR:-$root/.local/port-build}")
-"${cc[@]}" -Werror -c "$here/boot.S" "$here/cpu.c" "$here/board.c" "$here/audio.c" "$here/platform.c"
+"${cc[@]}" -Werror -c "$here/boot.S" "$here/cpu.c" "$here/psram.c" "$here/board.c" "$here/audio.c" "$here/platform.c"
 objs=()
 for input in "${inputs[@]}"; do
     case "$input" in
@@ -42,7 +42,7 @@ for input in "${inputs[@]}"; do
     esac
 done
 nice -n 10 "${prefix}gcc" -nostdlib -mlongcalls -Wl,--gc-sections,-Map,blood.map \
-    -T "$here/sticks3.ld" -o blood.elf boot.o cpu.o board.o audio.o platform.o "${objs[@]}" -lgcc
+    -T "$here/sticks3.ld" -o blood.elf boot.o cpu.o psram.o board.o audio.o platform.o "${objs[@]}" -lgcc
 "${prefix}nm" -n blood.elf >blood.sym
 "${prefix}size" -A blood.elf
 nice -n 10 "$python" -B -m esptool --chip esp32s3 elf2image --flash_freq 80m \

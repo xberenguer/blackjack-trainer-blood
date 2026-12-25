@@ -64,7 +64,7 @@ priv fn st_row(mut row:[u8],s:[i32],i:i32) {
         if i==2 {add(mut row,b" to ")
             st_cash(mut row,st_unit(base)*12)}
     } else if m==SM_RUN && i==0 {row[0]=0
-        selection(mut row,b"Pause simulation|Resume simulation",s[PAUSED])}
+        selection(mut row,b"Pause simulation|Resume simulation",st_pause_shown(s))}
     else if m==SM_BALANCE {
         if i==2 {selection(mut row,b": Off|: 80%|: 80% + 50%",s[ST_BANDS])}
         if i>=3 && i<=5 && s[STUDY_IDX]>=675 {
@@ -120,6 +120,16 @@ priv fn st_menu_screen(mut f:[u16],a:[u8],s:[i32]) {
         add(mut note,b" rounds")
     } else {put(mut note,st_hint(m))}
     gfx_title(mut f,a,st_title(m),note,BG)
+    if m==SM_REPLACERUN {
+        paragraph(mut f,a,b"Opening this recorded example stops your current custom run. Keep the run, or open the example?",27,10,4,true)
+        for i in 0i32..2 {
+            let choice=[0u8;40]
+            st_row(mut choice,s,i)
+            gfx_row(mut f,a,8,82+19*i,224,17,choice,s[SELECTED]==i,true,0)
+        }
+        gfx_footer(mut f,a,b"GREY NEXT  BLUE SELECT  HOLD GREY GAME")
+        return
+    }
     let names=st_names(m)
     let n=1i32
     for j in 0u64..names.len() {if names[j]==124 {n+=1}}

@@ -19,8 +19,9 @@ const element = {
   getContext: () => ({createImageData: () => ({data:{set(){}}}), putImageData(){}})
 };
 const random = [];
+const statusLine = {};
 const sandbox = {
-  window: {}, document: {querySelector: () => element},
+  window: {}, document: {querySelector: selector => selector === '#status' ? statusLine : element},
   crypto: {getRandomValues: x => {x[0] = random.shift(); return x;}},
   performance: {now: () => now}, requestAnimationFrame(){},
   atob: token => assets[token]
@@ -67,3 +68,46 @@ now += 100;
 release(1);
 assert.equal(s[16], 1, 'A new press at the boundary belongs to the next decision');
 console.log('PASS preview split release, hold and fresh press at 900 ms');
+
+// Exercise the shipped preview's study loop with the default custom settings.
+// A pause must preserve the in-flight session. A restart discards its samples.
+const [progress, completed, published, full, paused] = [20498, 20499, 20517, 20519, 20523];
+function tick() {
+  now += 10;
+  loop(now);
+  assert.equal(statusLine.textContent || '', '');
+}
+function openStudy() {
+  seed();
+  sandbox.init();
+  assert.deepEqual([s[progress],s[completed],s[published],s[full]], [0,0,0,0]);
+  tap(1);
+  press(0);
+  now += 850;
+  release(0);
+  for (const row of [3,5,0,4,0]) {
+    for (let i = 0; i < row; i++) tap(0);
+    tap(1);
+  }
+  tick();
+  assert.deepEqual([s[progress],s[full]], [1,1]);
+}
+openStudy();
+for (let i=0; i<50000 && s[published]<16; i++) tick();
+assert.equal(s[published],16);
+tap(0);
+tap(1);
+tick();
+assert.equal(s[paused],1);
+const stopped = s[completed];
+for (let i=0; i<500; i++) tick();
+assert.equal(s[completed],stopped);
+tap(0);
+tap(1);
+tick();
+assert.equal(s[paused],0);
+for (let i=0; i<100000 && s[progress]===1; i++) tick();
+assert.deepEqual([s[progress],s[completed],s[published]], [2,128,128]);
+openStudy();
+assert.equal(s[published],0);
+console.log('PASS preview study publication, pause, resume, completion and fresh start');

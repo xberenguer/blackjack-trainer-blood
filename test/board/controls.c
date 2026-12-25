@@ -18,7 +18,10 @@ static void audio_test_mute(void) { ++mutes; }
 static void audio_interrupt(void) { ++interrupts; }
 uint32_t device_random(void) { return ++random_words*0xabcde123u; }
 uint32_t device_millis(void) { return 0; }
-void device_brightness(uint8_t x) { (void)x; }
+static uint32_t ledc[4];
+static uint8_t brightness=255;
+static int initialized;
+#define LEDC(offset) ledc[(offset)/4]
 void device_flip(int n) { (void)n; }
 void device_audio_policy(int a,int b,int c) { (void)a; (void)b; (void)c; }
 void device_audio(int a,int b) { (void)a; (void)b; }
@@ -37,7 +40,31 @@ static int bj_step(int32_t *s,int n,int event,int ms) {
     if (advance==2) s[4170]=0;
     return 1;
 }
+static int32_t scratch[135168];
+static int feeding,available,services;
+int device_audio_feeding(void) { return feeding; }
+int32_t *study_memory(void) { return available ? scratch:NULL; }
+static int bj_study(int32_t *s,size_t n,int32_t *w,size_t words,int budget) {
+    assert(s==device_state && n==DEVICE_STATE_LEN && w && budget==64);
+    assert(available ? (w==scratch && words==135168):(w!=scratch && words==1));
+    services++;
+    return 1;
+}
 #include "controls.inc"
+static void service_study(void) {
+    app_step(DEVICE_TICK,1);
+    S[20498]=1;
+    feeding=1;
+    app_step(DEVICE_TICK,2);
+    feeding=0;
+    app_step(DEVICE_BLUE,3);
+    assert(services==0);
+    app_step(DEVICE_TICK,4);
+    available=1;
+    app_step(DEVICE_TICK,5);
+    assert(services==2);
+    S[20498]=0;
+}
 
 static void receive(const char *str) {
     while (*str) {
@@ -136,7 +163,24 @@ static void holds(void) {
     assert(!poll_keys(1,3029));
     assert(poll_keys(1,3030)=='h');
 }
+static void backlight(void) {
+    device_brightness(200);
+    assert(brightness==200 && !LEDC(8));
+    initialized=1;
+    for (unsigned level=0;level<=255;level++) {
+        device_brightness(level);
+        unsigned percent=level*100/255;
+        if (!percent) percent=1;
+        unsigned duty=LEDC(8)>>4;
+        assert(brightness==level && !(LEDC(8)&15));
+        assert(duty*100<=percent*1024 && (duty+1)*100>percent*1024);
+        assert(LEDC(0)==(BIT(4)|BIT(2)));
+        assert(LEDC(0xc)==(BIT(31)|BIT(30)|BIT(20)|BIT(10)));
+    }
+}
 int main(void) {
+    service_study();
+    backlight();
     seeds();
     for (int k=1;k<=2;k++)
         for (int t=0;t<3;t++)
@@ -145,5 +189,5 @@ int main(void) {
         for (int t=1;t<=2;t++)
             for (int held=0;held<=1;held++) split_boundary(k,t,held);
     holds();
-    puts("PASS 12 split transitions, 8 same-poll boundaries, hold timing, chord, button commands and seed parsing");
+    puts("PASS full and fallback study scheduling, 256 backlight levels, 12 split transitions, 8 same-poll boundaries, hold timing, chord, button commands and seed parsing");
 }

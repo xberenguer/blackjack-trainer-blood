@@ -1,16 +1,18 @@
 # App-only installation on a paired StickS3
 
-This offline Linux tool targets one physically identified M5Stack StickS3 with the unmodified official xberenguer/blackjack-trainer **v0.12.24** already installed. It cannot perform initial setup, migrate another layout or update an existing Blood app. A USB identifier alone cannot establish the board model. Check the board label and your trusted pairing record before using it. Never use these commands on another product, a launcher or a multigame setup.
+This offline Linux tool targets a physically identified M5Stack StickS3. Check the board label and your trusted pairing record. A USB identifier alone cannot establish the board model. Never use these commands on another product, a launcher or a multigame setup.
 
-**Every command that connects resets the running session.** Finish play first. Use stable power and a reliable USB data cable. Close other serial clients and keep the board connected. The installation rewrites a single application slot. A disconnect can leave it unable to boot until recovery. The install and restore commands have been tested with synthetic flash. The verify command also passed on the paired physical board. The private installation used a separate deployment script with a full backup and readback. See [hardware validation](Validation.md).
+**Install requires the unmodified official xberenguer/blackjack-trainer v0.12.24.** This tool cannot perform initial setup, migrate another layout or update an existing Blood app in place. If v1.0.1 is installed, first [restore the original app](#restore-the-original-app) with that installation’s recovery set. After verifying stock recovery, prepare a fresh v1.0.2 installation and keep both recovery sets.
 
-The port version is **v1.0.1**. Verify that the application descriptor is `1.0.1-blood` and the image matches [the release lock](../release.lock.json). The stock firmware baseline retains its upstream version number. Do not use the upstream app or installer hash for the Blood application.
+**Every command that connects resets the running session.** Finish play first. Use stable power and a reliable USB data cable. Close other serial clients and keep the board connected. The installation rewrites a single application slot. A disconnect can leave it unable to boot until recovery. The install and restore commands were tested with synthetic flash. See [hardware validation](Validation.md) for the separate deployment and physical readback checks.
+
+The [v1.0.2 release record](../release.lock.json) identifies a 3,172,944-byte app-only image, descriptor `1.0.2-blood` and menu label `v1.0.2`. The SHA-256 for `blood.bin` is `af4be06e6e5573f6c47cc9492807d3425ce5b53cfc249d2acdd151a8a56cd4c1`. Keep the stock firmware and installer hashes separate.
 
 ## Prepare
 
 Use the [toolchain guide](Toolchain.md) to set the environment and complete a verified local build. Run commands from the directory containing `package.blood`. Use your normal account with read/write access to the specific serial port, `udevadm` on PATH and the private Python environment containing esptool 4.9.0. Custom esptool configuration files are rejected.
 
-Run the synthetic tests first. They use generated files and an in-memory flash model. They never connect to a device.
+Run the 14 synthetic installer tests first. They use generated files and an in-memory flash model. They never connect to a device.
 
 ```bash
 PY="$BLOOD_ESP_TOOLS/env/bin/python"
@@ -53,6 +55,10 @@ After the board restarts and the same by-id link returns, inspect boot and contr
 
 ## Restore the original app
 
+Restore returns the board to the stock image captured before installation. To recover a v1.0.1 installation, use that transaction’s saved `IMAGE_SHA`, then rebuild the `pair` array above. Bash arrays retain their old values when variables change.
+
+The [installer](../tools/install.py) accepts the exact pinned v1.0.1, v1.0.0 and pre-release `0.12.24-blood` images for recovery only. The v1.0.1 image digest is `82337ce44819190af8e9156b2d9120883738e1f4fd6e3bab81e16cf71e224a6a`. A digest alone cannot replace the transaction’s original backup. If the earlier app was installed by a different tool, use that tool’s verified rollback procedure.
+
 Use the original **install** transaction directory as an absolute path in `INSTALL_DIR`. Set `ORIGINAL_SHA` to the saved full 8 MiB original SHA-256. Keep `IMAGE_SHA` set to the Blood app digest used for installation. Recovery uses `flash.bin`, `flash-copy.bin`, `app.bin`, `rollback.bin` and `plan.json` from that directory. The live board must match the recorded installation. Changed data outside the original programming window blocks automatic rollback, including any changed saves.
 
 ```bash
@@ -60,8 +66,6 @@ recovery=(--restore-from "${INSTALL_DIR:?Set INSTALL_DIR}" --backup-sha256 "${OR
 "$PY" -B tools/install.py restore "${pair[@]}" "${recovery[@]}"
 ```
 
-Each recovery set is tied to its own image digest and original backup. If restoring a previous transaction, recreate the `pair` array with that transaction’s `IMAGE_SHA` first. Only the exact recorded pre-release `0.12.24-blood` digest is accepted as a legacy recovery input. New images must have the current descriptor.
-
-This makes a fresh paired backup of the current state, rewrites only the original app sectors and verifies the full flash against the saved original before requesting a reset.
+The restore command makes a fresh paired backup of the current state, rewrites only the original app sectors and verifies the full flash against the saved original before requesting a reset. For a subsequent install, set `IMAGE_SHA` to the reviewed v1.0.2 digest and rebuild the `pair` and `artifacts` arrays.
 
 If interrupted, preserve the transaction and leave the board powered. An error can leave it in download mode. Do not run an erase or a full installation. Try the ordinary restore command with the verified install backup. If every 256-byte page in the affected window matches the original, the planned app or an erased page, restore reports the observed full SHA-256 and stops. Any unknown page requires manual review. Only after independently reviewing that specific interrupted transaction, repeat the restore command with `--interrupted-sha256` followed by the reviewed 64-digit full flash hash. This binds recovery to that exact partial state. It cannot override the original backup, device pairing, security, capacity or outside-range checks. If any of those checks fail, stop for manual review.
