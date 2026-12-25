@@ -2,12 +2,12 @@
 
 <p>
   <a href="docs/Install.md"><img src="docs/media/links/install.png" alt="Installation guide" width="218" height="48"></a>
-  <a href="#play-in-your-browser"><img src="docs/media/links/play.png" alt="Play in your browser" width="220" height="48"></a>
+  <a href="https://xberenguer.github.io/blackjack-trainer-blood/"><img src="docs/media/links/play.png" alt="Play in your browser" width="220" height="48"></a>
 </p>
 
 Play blackjack with two buttons. Practice Hi-Lo counting, check a decision with Coach, or play a whole shoe and review your mistakes afterward. All chips are virtual.
 
-This [two-device build](CHANGELOG.md) is a standalone [Blood](https://github.com/anomalyco/blood) port of [xberenguer’s Blackjack Trainer](https://github.com/xberenguer/blackjack-trainer/tree/v0.12.24). The game, strategy, drills, menus and drawing code are written in Blood. Both ESP32-S3 builds run them natively. The offline browser version runs the same game through WebAssembly.
+This [two-device build](CHANGELOG.md) is a standalone [Blood](https://github.com/anomalyco/blood) port of [xberenguer’s Blackjack Trainer](https://github.com/xberenguer/blackjack-trainer/tree/v0.12.24). The game, strategy, drills, menus and drawing code are written in Blood. Both ESP32-S3 builds run them natively. The [browser game](https://xberenguer.github.io/blackjack-trainer-blood/) runs the StickS3 layout through WebAssembly.
 
 | M5Stack StickS3 | Waveshare AMOLED 1.75C |
 | :---: | :---: |
@@ -669,7 +669,9 @@ The [StickS3 installer](docs/Install.md) requires the stock v0.12.24 layout and 
 
 ### Play in your browser
 
-After the [host build](docs/Toolchain.md), run the preview generator.
+[Open Blackjack Trainer in Blood](https://xberenguer.github.io/blackjack-trainer-blood/) on your phone or computer. The player loads the original files from the pinned GitHub revision and verifies them before starting. Press Blue twice to deal. Use Grey to hit or Blue to stand. Hold Grey for the menu. Restart clears your session.
+
+For an offline copy, complete the [host build](docs/Toolchain.md) and run the preview generator.
 
 ```bash
 python3 -B tools/preview.py "$BUILD"
