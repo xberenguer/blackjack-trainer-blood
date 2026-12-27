@@ -5,13 +5,15 @@
   <a href="https://xberenguer.github.io/blackjack-trainer-blood/"><img src="docs/media/links/play.png" alt="Play in your browser" width="220" height="48"></a>
 </p>
 
-Play blackjack with two buttons. Practice Hi-Lo counting, check a decision with Coach, or play a whole shoe and review your mistakes afterward. All chips are virtual.
+Play blackjack with two buttons. Practice [basic strategy](#basic-and-hi-lo-strategies) and [Hi-Lo card counting](#count-practice-three-separate-skills). Coach pauses before a mistake. Test lets you finish the round before reviewing your decisions. All chips are virtual.
 
-This [two-device build](CHANGELOG.md) is a standalone [Blood](https://github.com/anomalyco/blood) port of [xberenguer’s Blackjack Trainer](https://github.com/xberenguer/blackjack-trainer/tree/v0.12.24). The game, strategy, drills, menus and drawing code are written in Blood. Both ESP32-S3 builds run them natively. The [browser game](https://xberenguer.github.io/blackjack-trainer-blood/) runs the StickS3 layout through WebAssembly.
+This [two-device build](CHANGELOG.md) is a standalone [Blood](https://github.com/anomalyco/blood) port of [xberenguer’s Blackjack Trainer](https://github.com/xberenguer/blackjack-trainer/tree/v0.12.24). The game, strategy, drills, menus and drawing code are written in Blood. They run natively on two ESP32-S3 boards, the M5Stack StickS3 and Waveshare AMOLED 1.75C. The [browser game](https://xberenguer.github.io/blackjack-trainer-blood/) runs the StickS3 layout through WebAssembly.
 
 **Version 1.0.3** · [Releases](https://github.com/xberenguer/blackjack-trainer-blood/releases) · [How to install](docs/Install.md) · [How it was tested](docs/Validation.md)
 
-To play, press Blue twice to start a hand. To install, open the [web flasher](https://xn--sg8hhb.ws/flasher/?project=blackjack-blood) in desktop Chrome or Edge and choose your board. Check that the project says **Blackjack Trainer in Blood** before connecting.
+To deal your first hand, press **Blue twice** on StickS3 or in the browser. On Waveshare, press **Left twice**.
+
+The [web flasher](https://xn--sg8hhb.ws/flasher/?project=blackjack-blood) is in preview. Open it in desktop Chrome or Edge and choose your board. Check that the project says **Blackjack Trainer in Blood** before connecting.
 
 | M5Stack StickS3 | Waveshare AMOLED 1.75C |
 | :---: | :---: |
@@ -32,7 +34,7 @@ Both columns show the Blood game rendered on a computer with synthetic hands. Wa
 - [Session reports](#session-totals-and-analysis) · [Long-run bankroll charts](#expected-results)
 - [Settings](#settings-sound-display-and-speed) · [Startup colors](#sticks3-startup-colors) · [What survives a restart](#save-and-resume)
 - [Three training paths](#three-suggested-training-paths) · [Glossary](#trainer-glossary) · [Rules and model scope](#rules-and-model-scope)
-- [Build and validation](#build-and-validation) · [Browser version](#play-in-your-browser) · [Credits](NOTICE.md)
+- [Build and validation](#build-and-validation) · [Trace a count in Blood](docs/engineering.md) · [Browser version](#play-in-your-browser) · [Credits](NOTICE.md)
 
 ## First installation and returning players
 
